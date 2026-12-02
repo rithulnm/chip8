@@ -42,10 +42,6 @@ int main(int argc, char* argv[]){
         return 1;
     }
 
-    if (bytesRead % 2 != 0) {
-        std::cout << "Invalid ROM: incomplete instruction\n";
-        return 1;
-    }
     while (pc < PROGRAM_START + bytesRead){
         std::uint16_t currentPC = pc;
         if (pc + 1 >= PROGRAM_START + bytesRead) {
