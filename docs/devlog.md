@@ -52,10 +52,6 @@
   always even. Wrong: a ROM can contain sprite data of any length. The
   in-loop incomplete-instruction check already covers a lone last byte,
   so the upfront `% 2` check is redundant.
-- Known issue, not fixed yet: `std::hex` and `std::uppercase` are sticky,
-  so every number printed after the opcode loop is hex. The "Incomplete
-  instruction" message prints `pc` in hex with no `0x`, which reads like
-  a decimal. Harmless for M1, but fix it before relying on that message.
 
 **Learned**
 - A ROM is raw bytes: open it in binary mode and do not use `>>`.
@@ -66,6 +62,5 @@
   and jumps.
 
 **Next**
-- Fix the sticky hex output (print `std::dec` again, or use `0x`).
 - Take the ROM path from `argv` instead of hardcoding it.
 - M2.
