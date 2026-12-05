@@ -45,31 +45,70 @@ bool executeInstruction(CPU& cpu){
 
     switch(family){
 
-        case 0x0:
+        case 0x0:{
             if (opcode == 0x00E0)
             {
-                for (int y = 0; y < 32; y++)
+                for (int y = 0; y < HEIGHT; y++)
                 {
-                    for (int x = 0; x < 64; x++)
+                    for (int x = 0; x < WIDTH; x++)
                     {
                         cpu.disp[y][x] = 0;
                     }
                 }
             }
             break;
+        }
 
-        case 0x1:
+        case 0x1:{
             cpu.pc = NNN;
             break;
-        case 0x6:
+        }
+
+        case 0x6:{
             cpu.V[X] = NN;
             break;
-        case 0x7:
+        }
+
+        case 0x7:{
             cpu.V[X] += NN;
             break;
-        case 0xA:
+        }
+
+        case 0xA:{
             cpu.I = NNN;
             break;
+        }
+            
+        case 0xD:{
+            uint8_t x_coord = cpu.V[X] % WIDTH;
+            uint8_t y_coord = cpu.V[Y] % HEIGHT;
+
+
+            cpu.V[0xF] = 0;
+            if (cpu.I + N > MEMORY_SIZE){
+                return false;
+            }
+
+            for (int i=0; i<N; i++){
+                
+                uint8_t val = cpu.memory[cpu.I + i];
+                
+                for (int pos = 7; pos >= 0; pos--){
+                    int screenX = (x_coord + (7 - pos)) % WIDTH;
+                    int screenY = (y_coord + i) % HEIGHT;
+
+                    uint8_t spriteBit = (val >> pos) & 1;
+            
+                    if (spriteBit == 1 && cpu.disp[screenY][screenX] == 1) {
+                        cpu.V[0xF] = 1;
+                    }
+
+                    cpu.disp[screenY][screenX] ^= spriteBit;
+                }
+            }
+
+            break;
+        }
     }
     
     return true;

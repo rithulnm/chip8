@@ -33,6 +33,22 @@
   Reset with `std::dec` (and `std::nouppercase`) before printing
   decimal numbers.
 
+## Opcode fields
+- family = (op & 0xF000) >> 12, X = (op & 0x0F00) >> 8,
+  Y = (op & 0x00F0) >> 4, N = op & 0xF, NN = op & 0xFF, NNN = op & 0xFFF
+- In 6A02: 6 is the family, A is the register number (VA), 02 is the value.
+
+## Opcodes so far
+- 00E0 clear, 1NNN jump, 6XNN set, 7XNN add (no VF), ANNN set I,
+  DXYN draw (XOR, VF = collision)
+
+## DXYN
+- Sprite is N bytes tall, 8 wide, top bit is the leftmost pixel.
+
+## Structure
+- cpu.* knows bytes only. platform.* knows SDL only. constants.hpp holds
+  WIDTH, HEIGHT, SCALE. Window size is WIDTH * SCALE.
+  
 ## SDL functions
 - `SDL_CreateWindow`: makes the window, returns null on failure.
 - `SDL_CreateRenderer`: draws into a window. Check the vsync flag.

@@ -4,12 +4,11 @@
 int main(int argc, char* argv[]){
 
     CPU cpu;
+    cpu.memory[0x300] = 0xC3;
 
-    if (!loadROM(cpu, "roms/ROM.chp8")) {
+    if (!loadROM(cpu, "roms/d011.chp8")) {
         return 1;
     }
-
-    //SDL stuff
 
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;

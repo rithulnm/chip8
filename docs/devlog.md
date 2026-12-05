@@ -61,6 +61,25 @@
   stand-in for the real fetch-decode-execute loop, which follows `pc`
   and jumps.
 
-**Next**
-- Take the ROM path from `argv` instead of hardcoding it.
-- M2.
+## 2026-12-03 to 05: M2 (decode, six opcodes, DXYN, module split)
+
+**Done**
+- Decode: family, X, Y, N, NN and NNN by mask and shift.
+- Opcodes: 00E0, 1NNN, 6XNN, 7XNN, ANNN, DXYN.
+- Split into cpu, platform and constants. No SDL in the CPU files.
+- IBM logo ROM draws correctly (the v4.3 text on it is part of the ROM).
+
+**Problems and fixes**
+- Window size and draw scale were typed separately. They matched at
+  10, so nothing warned me. Now both come from SCALE, WIDTH, HEIGHT.
+- Test window closed by itself: pc ran off the end of a short ROM and
+  execution stopped. Expected for a tiny test ROM.
+
+**Decisions**
+- DXYN: top bit of each sprite byte is the leftmost pixel. VF reset at
+  the start, set only when a lit pixel is turned off. Start coordinate
+  wraps. Memory check is I + N > MEMORY_SIZE because the last byte read
+  is I + N - 1.
+
+**Open (M5 quirks)**
+- Sprites wrap at the screen edge; the original clipped them.

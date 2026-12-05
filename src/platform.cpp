@@ -1,8 +1,6 @@
 #include "platform.hpp"
 #include <iostream>
 
-
-
 bool init(SDL_Window*& window,SDL_Renderer*& renderer){
     if (SDL_Init(SDL_INIT_VIDEO)<0){
         std::cout << "Video Init Error\n" << SDL_GetError() << std::endl;
