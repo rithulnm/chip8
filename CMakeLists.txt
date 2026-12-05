@@ -12,3 +12,6 @@ add_executable(chip8 src/main.cpp
 
 target_link_libraries(chip8 PRIVATE SDL2::SDL2main SDL2::SDL2)
 target_compile_options(chip8 PRIVATE -Wall -Wextra)
+
+add_executable(chip8_tests tests/test_cpu.cpp src/cpu.cpp)
+target_include_directories(chip8_tests PRIVATE src)

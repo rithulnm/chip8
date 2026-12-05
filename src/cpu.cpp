@@ -1,6 +1,7 @@
 #include "cpu.hpp"
 #include <fstream>
 #include <iostream>
+#include <random>
 
 bool loadROM(CPU& cpu, const char* filename){
     std::ifstream fin(filename, std::ios::binary);
@@ -46,21 +47,122 @@ bool executeInstruction(CPU& cpu){
     switch(family){
 
         case 0x0:{
-            if (opcode == 0x00E0)
-            {
-                for (int y = 0; y < HEIGHT; y++)
-                {
-                    for (int x = 0; x < WIDTH; x++)
-                    {
+            if (opcode == 0x00E0){
+                for (int y = 0; y < HEIGHT; y++){
+                    for (int x = 0; x < WIDTH; x++){
                         cpu.disp[y][x] = 0;
                     }
                 }
+            }
+
+            else if (opcode == 0x00EE) {
+                if (cpu.sp == 0) return false;
+                cpu.pc = cpu.stack[--cpu.sp];
+            }
+            else {
+                return false;
             }
             break;
         }
 
         case 0x1:{
             cpu.pc = NNN;
+            break;
+        }
+
+        case 0x2:{
+            if (cpu.sp >= cpu.stack.size()) return false;
+
+            cpu.stack[cpu.sp++] = cpu.pc;
+            cpu.pc = NNN;
+            break;
+        }
+
+        case 0x3:{
+            if (cpu.V[X] == NN) cpu.pc += 2;
+            break;
+        }
+        
+        case 0x4:{
+            if (cpu.V[X] != NN) cpu.pc += 2;
+            break;
+        }
+
+        case 0x5:{
+            if (N != 0) return false;
+            if (cpu.V[X] == cpu.V[Y]) cpu.pc +=2;
+            break;
+        }
+
+        case 0x8:{
+            switch (N){
+                case 0:{
+                    cpu.V[X] = cpu.V[Y];
+                    break;
+                }
+                case 1:{
+                    cpu.V[X] |= cpu.V[Y];
+                    break;
+                }
+                case 2:{
+                    cpu.V[X] &= cpu.V[Y];
+                    break;
+                }
+                case 3:{
+                    cpu.V[X] ^= cpu.V[Y];
+                    break;
+                }
+                case 4:{
+                    std::uint16_t sum = cpu.V[X] + cpu.V[Y];
+                    std::uint8_t result = sum & 0xFF;
+                    std::uint8_t carry = sum > 0xFF;
+
+                    cpu.V[X] = result;
+                    cpu.V[0xF] = carry;
+                    break;
+                }
+                case 5:{
+                    std::uint8_t result = cpu.V[X] - cpu.V[Y];
+                    std::uint8_t carry = cpu.V[X] >= cpu.V[Y];
+
+                    cpu.V[X] = result;
+                    cpu.V[0xF] = carry;
+                    break;
+                }
+                case 6:{
+                    //cpu.V[X] = cpu.V[Y]; //for old
+                    std::uint8_t value = cpu.V[X];
+
+                    cpu.V[X] = value >> 1;
+                    cpu.V[0xF] = (value & 0b0000'0001);
+                    break;
+                }
+                case 0x000E:{
+                    //cpu.V[X] = cpu.V[Y]; //for old
+                    std::uint8_t value = cpu.V[X];
+
+                    cpu.V[X] = value << 1;
+                    cpu.V[0xF] = (value & 0b1000'0000) >> 7;
+                    break;
+                }
+                case 7:{
+                    std::uint8_t result = cpu.V[Y] - cpu.V[X];
+                    std::uint8_t carry = cpu.V[Y] >= cpu.V[X];
+
+                    cpu.V[X] = result;
+                    cpu.V[0xF] = carry;
+                    break;
+                }
+                default:{
+                    return false;
+                }
+            }
+            break;
+        }
+
+        case 0x9:{
+            if (N != 0) return false;
+            if (cpu.V[X] != cpu.V[Y]) cpu.pc +=2;
             break;
         }
 
@@ -76,6 +178,16 @@ bool executeInstruction(CPU& cpu){
 
         case 0xA:{
             cpu.I = NNN;
+            break;
+        }
+
+        case 0xB:{
+            cpu.pc = cpu.V[0] + NNN; //ambguous
+            break;
+        }
+
+        case 0xC:{
+            cpu.V[X] = cpu.distrib(cpu.gen) & NN;
             break;
         }
             
@@ -108,6 +220,10 @@ bool executeInstruction(CPU& cpu){
             }
 
             break;
+        }
+
+        default:{
+            return false;
         }
     }
     

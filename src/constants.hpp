@@ -4,5 +4,8 @@ constexpr int HEIGHT = 32;
 
 constexpr int SCALE = 10;
 
+constexpr int V_REG_SIZE = 16;
 constexpr std::uint16_t MEMORY_SIZE = 4096;
 constexpr std::uint16_t PROGRAM_START = 0x200;
+
+constexpr int STACK_SIZE = 16;
