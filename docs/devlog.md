@@ -83,3 +83,39 @@
 
 **Open (M5 quirks)**
 - Sprites wrap at the screen edge; the original clipped them.
+
+## 2026-12-05: M3 opcodes and first unit tests (in progress)
+
+**Done**
+- Added 2NNN/00EE (stack), 3XNN/4XNN/5XY0/9XY0 (skips), the 8XY group
+  (0 to 7 and E), BNNN and CXNN. The CPU now has a stack, `sp` and a
+  random generator. Anything unknown stops the CPU.
+- Unit tests in `tests/test_cpu.cpp` with `check` and `loadInstruction`
+  helpers, a fresh CPU per test. Covered so far: 6XNN, 7XNN, 1NNN,
+  2NNN and 00EE.
+- `main` prints the pc and last opcode when the CPU stops.
+
+**Decisions (quirks, all become M5 switches)**
+- 8XY6 and 8XYE shift VX in place (the old version copied VY first).
+- 8XY1, 8XY2 and 8XY3 leave VF alone.
+- BNNN jumps to V0 + NNN (the other version uses VX).
+- DXYN wraps sprites at the screen edge (the original clipped).
+- In 8XY4, 8XY5, 8XY7 and the shifts, VF is written after the result,
+  so the case where X is VF itself works.
+- 2NNN pushes pc after it has advanced by 2, so 00EE returns to the next
+  instruction.
+
+**Problems and fixes**
+- `init` lost its `return 1;` in `main`, so a failed init would carry on
+  with a null window. Fixed. It compiled, so nothing warned me.
+- The window closed with no explanation when the CPU stopped. Added the
+  stop message in `main`, not in the CPU, since the CPU must not print.
+
+**Learned**
+- Unit tests can call `executeInstruction` directly because the CPU has
+  no SDL in it. Set `romEnd` or it thinks the program is empty.
+- An uninitialised struct member holds junk. `{}` or `= value` fixes it.
+
+**Next**
+- Run the Timendus corax+ ROM (M3's check), then tests for 8XY4 and
+  8XY5 carry and borrow, including when X is VF.

@@ -57,8 +57,29 @@
 - `SDL_RenderFillRect`: filled rectangle, takes an `SDL_Rect`.
 - `SDL_RenderPresent`: shows what was drawn. Once per frame, last.
 
+## Opcodes so far
+- 00E0 clear, 00EE return, 1NNN jump, 2NNN call, 3XNN/4XNN skip on
+  constant, 5XY0/9XY0 skip on registers, 6XNN set, 7XNN add (no VF),
+  8XY0..7/E ALU, ANNN set I, BNNN jump + V0, CXNN random, DXYN draw
+
+## Flags and skips
+- Advance pc by 2 right after the fetch. A skip adds another 2.
+- VF is the flag register. Compute the flag from the original values,
+  store the result, then write VF last, so it still works when X is VF.
+- 8XY5 sets VF to 1 when VX >= VY (no borrow). 8XY7 is the reverse.
+- 2NNN pushes the advanced pc. 00EE pops it. Check underflow/overflow.
+
+## Unit tests
+- A test builds a CPU, writes an instruction at 0x200, runs one
+  `executeInstruction`, and checks a register or flag.
+- Set `romEnd` or the CPU thinks no program is loaded.
+- `static` on a file-level helper means it is private to that file.
+- `assert` goes silent in release builds, so prefer a `check` function.
+- A struct member without `{}` or `=` holds junk.
+
 ## Rules I learned
-- `main` must be `int main(int argc, char* argv[])` with SDL on Windows.
+- Check what `init` returns and stop on failure.
+- Window size and draw scale come from the same constants.
 
 ## Links
 - SDL2 wiki: https://wiki.libsdl.org/SDL2/FrontPage
