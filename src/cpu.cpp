@@ -222,6 +222,12 @@ bool executeInstruction(CPU& cpu){
             break;
         }
 
+        case 0xE:{
+            if (NN == 0x9E){
+                
+            }
+        }
+
         default:{
             return false;
         }

@@ -7,7 +7,7 @@ int main(int argc, char* argv[]){
     CPU cpu;
     cpu.memory[0x300] = 0xC3;
 
-    if (!loadROM(cpu, "roms/d011.chp8")) {
+    if (!loadROM(cpu, "tests/3-corax+.ch8")) {
         return 1;
     }
 
