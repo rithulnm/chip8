@@ -4,7 +4,12 @@
 - Screen: 64x32 monochrome. I store it as `disp[y][x]` (row first).
 - Memory: 4096 bytes, 12-bit addresses (0x000 to 0xFFF). Programs load
   at 0x200.
-- Timers tick at 60 Hz.
+- 16 general-purpose 8-bit registers: V0 to VF. VF is also used as a
+  flag register.
+- Index register I is 16-bit in my implementation.
+- Stack stores return addresses for subroutine calls.
+- Timers: delay timer and sound timer, both tick at 60 Hz.
+- Keypad: 16 hexadecimal keys (0-F).
 - An opcode is 16 bits but memory is 8 bits wide, so fetching one takes
   two reads.
 
@@ -20,6 +25,8 @@
 - If `pc` goes out of range, halt and print it. Do not wrap or reset:
   that hides the bug.
 - `memory[4096] {}` zero-fills the array.
+- ROM loading starts at `PROGRAM_START` (0x200).
+- `romEnd` tracks the end of the bytes actually loaded.
 
 ## C++
 - Use fixed-width types (`std::uint8_t`, `std::uint16_t`) for memory,
@@ -32,56 +39,186 @@
 - `std::hex` and `std::uppercase` stay on for the stream until changed.
   Reset with `std::dec` (and `std::nouppercase`) before printing
   decimal numbers.
+- A constructor runs automatically when an object is created.
+- `std::array` provides a fixed-size array and can be zero-initialised
+  with `{}`.
+- `std::mt19937` is a random number generator; a distribution determines
+  the range of generated values.
 
 ## Opcode fields
-- family = (op & 0xF000) >> 12, X = (op & 0x0F00) >> 8,
-  Y = (op & 0x00F0) >> 4, N = op & 0xF, NN = op & 0xFF, NNN = op & 0xFFF
-- In 6A02: 6 is the family, A is the register number (VA), 02 is the value.
+- family = `(op & 0xF000) >> 12`
+- X = `(op & 0x0F00) >> 8`
+- Y = `(op & 0x00F0) >> 4`
+- N = `op & 0x000F`
+- NN = `op & 0x00FF`
+- NNN = `op & 0x0FFF`
+- In `6A02`: 6 is the family, A is the register number (VA), 02 is the
+  value.
 
-## Opcodes so far
-- 00E0 clear, 1NNN jump, 6XNN set, 7XNN add (no VF), ANNN set I,
-  DXYN draw (XOR, VF = collision)
+## Implemented opcodes
+
+| Opcode | Meaning |
+|---|---|
+| `00E0` | Clear display |
+| `00EE` | Return from subroutine |
+| `1NNN` | Jump to address NNN |
+| `2NNN` | Call subroutine at NNN |
+| `3XNN` | Skip if VX == NN |
+| `4XNN` | Skip if VX != NN |
+| `5XY0` | Skip if VX == VY |
+| `6XNN` | Set VX = NN |
+| `7XNN` | Add NN to VX (no VF change) |
+| `8XY0` | Set VX = VY |
+| `8XY1` | VX = VX OR VY |
+| `8XY2` | VX = VX AND VY |
+| `8XY3` | VX = VX XOR VY |
+| `8XY4` | Add VY to VX, VF = carry |
+| `8XY5` | Subtract VY from VX, VF = no borrow |
+| `8XY6` | Shift VX right, VF = shifted-out bit |
+| `8XY7` | VX = VY - VX, VF = no borrow |
+| `8XYE` | Shift VX left, VF = shifted-out bit |
+| `9XY0` | Skip if VX != VY |
+| `ANNN` | Set I = NNN |
+| `BNNN` | Jump to NNN + V0 |
+| `CXNN` | VX = random byte AND NN |
+| `DXYN` | Draw N-byte sprite at VX, VY |
+| `EX9E` | Skip if key in VX is pressed |
+| `EXA1` | Skip if key in VX is not pressed |
+| `FX07` | VX = delay timer |
+| `FX0A` | Wait for a keypress and store it in VX |
+| `FX15` | Delay timer = VX |
+| `FX18` | Sound timer = VX |
+| `FX1E` | I = I + VX |
+| `FX29` | Set I to the font address for VX |
+| `FX33` | Store VX as three BCD digits in memory |
+| `FX55` | Store V0 through VX in memory |
+| `FX65` | Load V0 through VX from memory |
+
+- Legacy `0NNN` SYS instructions are not implemented.
+- Unknown or unsupported opcodes return failure and stop execution.
 
 ## DXYN
-- Sprite is N bytes tall, 8 wide, top bit is the leftmost pixel.
-
-## Structure
-- cpu.* knows bytes only. platform.* knows SDL only. constants.hpp holds
-  WIDTH, HEIGHT, SCALE. Window size is WIDTH * SCALE.
-  
-## SDL functions
-- `SDL_CreateWindow`: makes the window, returns null on failure.
-- `SDL_CreateRenderer`: draws into a window. Check the vsync flag.
-- `SDL_PollEvent`: call in a loop each frame, returns 0 when no
-  events are left. Very very imp.
-- `SDL_RenderFillRect`: filled rectangle, takes an `SDL_Rect`.
-- `SDL_RenderPresent`: shows what was drawn. Once per frame, last.
-
-## Opcodes so far
-- 00E0 clear, 00EE return, 1NNN jump, 2NNN call, 3XNN/4XNN skip on
-  constant, 5XY0/9XY0 skip on registers, 6XNN set, 7XNN add (no VF),
-  8XY0..7/E ALU, ANNN set I, BNNN jump + V0, CXNN random, DXYN draw
+- Sprite is N bytes tall, 8 pixels wide.
+- Each byte represents one row.
+- Top bit is the leftmost pixel.
+- Drawing uses XOR: drawing a lit pixel over another lit pixel turns it
+  off.
+- VF is set to 1 if any lit pixel is turned off; otherwise 0.
+- Starting coordinates wrap around the screen edges.
+- N = 0 draws zero rows in the current implementation.
 
 ## Flags and skips
-- Advance pc by 2 right after the fetch. A skip adds another 2.
+- Advance pc by 2 after fetching an instruction. A skip adds another 2.
 - VF is the flag register. Compute the flag from the original values,
   store the result, then write VF last, so it still works when X is VF.
-- 8XY5 sets VF to 1 when VX >= VY (no borrow). 8XY7 is the reverse.
-- 2NNN pushes the advanced pc. 00EE pops it. Check underflow/overflow.
+- 8XY4 sets VF to 1 on carry.
+- 8XY5 sets VF to 1 when VX >= VY (no borrow).
+- 8XY7 sets VF to 1 when VY >= VX (no borrow).
+- 8XY6 and 8XYE shift VX in place in the current implementation.
+- 8XY1, 8XY2 and 8XY3 leave VF unchanged.
+- 2NNN pushes the advanced pc. 00EE pops it.
+- Check stack underflow and overflow.
+
+## Timers
+- CHIP-8 has two timers: delay and sound.
+- Both count down at 60 Hz.
+- `FX07` reads the delay timer into VX.
+- `FX15` sets the delay timer from VX.
+- `FX18` sets the sound timer from VX.
+- `tickTimers()` decrements each timer if it is greater than zero.
+- The current main loop calls the timer update once per frame.
+- Sound timer state is implemented; actual SDL audio output is still
+  pending.
+
+## Keypad
+- CHIP-8 has 16 keys, numbered 0 through F.
+- Physical keyboard mapping:
+
+  | Physical key | CHIP-8 key |
+  |---|---|
+  | 1 2 3 4 | 1 2 3 C |
+  | Q W E R | 4 5 6 D |
+  | A S D F | 7 8 9 E |
+  | Z X C V | A 0 B F |
+
+- `keys` stores whether each key is currently held.
+- `keyPressed` stores new keydown events.
+- `EX9E` and `EXA1` use held-key state.
+- `FX0A` waits for a new keypress, then stores the key number in VX.
+- While waiting for FX0A, instruction execution pauses, but event
+  handling, rendering and timer updates continue.
+
+## Font
+- CHIP-8 has 16 built-in hexadecimal characters (0-F).
+- Each character is 4 pixels wide and 5 pixels tall.
+- Each character occupies 5 bytes.
+- Font data starts at `FONT_START` (0x050).
+- The CPU constructor copies the font bytes into memory.
+- `FX29` sets I to the address of the character represented by VX:
+  `I = FONT_START + (VX * 5)`.
+
+## BCD and memory operations
+- `FX33`: converts VX into hundreds, tens and ones.
+  - `memory[I]` = hundreds
+  - `memory[I+1]` = tens
+  - `memory[I+2]` = ones
+- `FX55`: stores V0 through VX starting at memory[I].
+- `FX65`: loads V0 through VX from memory[I].
+- The current implementation leaves I unchanged after FX55 and FX65.
+- Check memory bounds before reading or writing.
+
+## Structure
+- `cpu.*` knows bytes only. No SDL headers or SDL calls.
+- `platform.*` knows SDL only: window, events, keyboard and rendering.
+- `constants.hpp` holds WIDTH, HEIGHT, SCALE, MEMORY_SIZE,
+  PROGRAM_START and other shared constants.
+- `main.cpp` connects CPU and platform.
+- CPU owns the display array. Platform receives it and renders it.
+- CPU logic should remain testable without opening an SDL window.
+
+## SDL functions
+- `SDL_CreateWindow`: makes the window, returns null on failure.
+- `SDL_CreateRenderer`: creates a renderer for a window. Check the
+  renderer flags, including vsync if used.
+- `SDL_PollEvent`: call in a loop each frame; returns 0 when no
+  events are left. Very very imp.
+- `SDL_RenderFillRect`: draws a filled rectangle, takes an `SDL_Rect`.
+- `SDL_RenderPresent`: shows what was drawn. Once per frame, last.
+- `SDL_Delay`: pauses execution for a specified number of milliseconds.
+- SDL audio functions will be added for the sound timer.
 
 ## Unit tests
 - A test builds a CPU, writes an instruction at 0x200, runs one
-  `executeInstruction`, and checks a register or flag.
+  `executeInstruction`, and checks a register, memory location or flag.
 - Set `romEnd` or the CPU thinks no program is loaded.
 - `static` on a file-level helper means it is private to that file.
 - `assert` goes silent in release builds, so prefer a `check` function.
 - A struct member without `{}` or `=` holds junk.
+- Test normal cases, boundary cases and interactions between registers.
+- External ROM tests are useful because they test multiple instructions
+  and systems working together.
+
+## Testing
+- Own unit tests cover individual instruction behaviour.
+- Timendus tests currently passed:
+  - IBM Logo
+  - Corax+ Opcode
+  - Flags
+  - Quirks
+  - Keypad
+- Timendus Beep test is pending actual sound output.
+- Passing these tests gives confidence in opcode behaviour, flags,
+  selected quirks and keypad handling.
 
 ## Rules I learned
 - Check what `init` returns and stop on failure.
 - Window size and draw scale come from the same constants.
+- Keep CPU logic independent from SDL.
+- Test each instruction and also test the emulator as a complete system.
+- Don't silently hide invalid memory access or program-counter errors.
 
 ## Links
 - SDL2 wiki: https://wiki.libsdl.org/SDL2/FrontPage
 - SDL2 full guide: https://thenumb.at/cpp-course/sdl2/04/04.html
 - Write a CHIP-8 emulator: https://tobiasvl.github.io/blog/write-a-chip-8-emulator/
+- Timendus CHIP-8 test suite: https://github.com/Timendus/chip8-test-suite

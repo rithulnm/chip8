@@ -84,26 +84,28 @@
 **Open (M5 quirks)**
 - Sprites wrap at the screen edge; the original clipped them.
 
-## 2026-12-05: M3 opcodes and first unit tests (in progress)
+## 2026-12-05 to 06: M3 (remaining opcodes and unit tests)
 
 **Done**
 - Added 2NNN/00EE (stack), 3XNN/4XNN/5XY0/9XY0 (skips), the 8XY group
-  (0 to 7 and E), BNNN and CXNN. The CPU now has a stack, `sp` and a
-  random generator. Anything unknown stops the CPU.
-- Unit tests in `tests/test_cpu.cpp` with `check` and `loadInstruction`
-  helpers, a fresh CPU per test. Covered so far: 6XNN, 7XNN, 1NNN,
-  2NNN and 00EE.
+  (0 to 7 and E), BNNN and CXNN.
+- Added a stack, `sp` and a random number generator to the CPU.
+- Added unit tests in `tests/test_cpu.cpp` using `check` and
+  `loadInstruction` helpers, with a fresh CPU per test.
+- Expanded tests to cover jumps, calls, returns, skips, arithmetic,
+  logical operations, shifts, carry, borrow and edge cases involving VF.
 - `main` prints the pc and last opcode when the CPU stops.
 
-**Decisions (quirks, all become M5 switches)**
+**Decisions**
 - 8XY6 and 8XYE shift VX in place (the old version copied VY first).
 - 8XY1, 8XY2 and 8XY3 leave VF alone.
-- BNNN jumps to V0 + NNN (the other version uses VX).
-- DXYN wraps sprites at the screen edge (the original clipped).
+- BNNN jumps to V0 + NNN.
 - In 8XY4, 8XY5, 8XY7 and the shifts, VF is written after the result,
   so the case where X is VF itself works.
 - 2NNN pushes pc after it has advanced by 2, so 00EE returns to the next
   instruction.
+- Unsupported opcodes stop execution instead of being silently ignored.
+- Legacy 0NNN SYS instructions are not implemented.
 
 **Problems and fixes**
 - `init` lost its `return 1;` in `main`, so a failed init would carry on
@@ -115,7 +117,64 @@
 - Unit tests can call `executeInstruction` directly because the CPU has
   no SDL in it. Set `romEnd` or it thinks the program is empty.
 - An uninitialised struct member holds junk. `{}` or `= value` fixes it.
+- Testing edge cases matters, especially when the destination register
+  is VF itself.
+
+## 2026-12-06: M4 (timers, keypad, font and memory instructions)
+
+**Done**
+- Added delay and sound timers, with `tickTimers()` decrementing them.
+- Implemented FX07, FX15 and FX18 for reading and setting timers.
+- Added a 16-key CHIP-8 keypad state to the CPU.
+- Mapped the physical keyboard to the CHIP-8 hexadecimal keypad.
+- Implemented EX9E and EXA1 for skipping based on key state.
+- Implemented FX0A to wait for a new keypress and store the key in VX.
+- Added the standard hexadecimal font (0-F) to memory starting at
+  FONT_START (0x050).
+- Implemented FX29 to set I to the selected character's font address.
+- Implemented FX33 for binary-coded decimal conversion.
+- Implemented FX55 and FX65 for storing and loading registers in memory.
+- Added a CPU constructor to initialise the font in memory.
+- Added unit tests for FX0A, FX29, FX33, FX55, FX65 and font
+  initialisation. All tests passed.
+
+**Decisions**
+- Kept held-key state (`keys`) separate from new keypress events
+  (`keyPressed`). This allows EX9E/EXA1 to check whether a key is held,
+  while FX0A waits for a new press.
+- FX0A pauses instruction execution without stopping event handling,
+  rendering or timer updates.
+- FX55 and FX65 leave I unchanged in the current implementation.
+- FX29 uses five bytes per font character.
+
+**Problems and fixes**
+- FX0A initially needed careful handling so the CPU would not keep
+  executing instructions while waiting for a key.
+- Separated keydown events from held-key state to avoid treating a
+  continuously held key as repeated new presses.
+
+## 2026-12-06: Timendus compatibility testing
+
+**Done**
+- Ran the Timendus CHIP-8 test ROMs:
+  - IBM Logo
+  - Corax+ Opcode
+  - Flags
+  - Quirks
+  - Keypad
+- All five tests passed.
+
+**Learned**
+- Passing individual unit tests is not enough to establish emulator
+  compatibility. External test ROMs exercise multiple instructions
+  and systems together.
+- Passing the five Timendus tests gives confidence in the current
+  opcode implementation, flags, selected quirks and keypad behaviour.
 
 **Next**
-- Run the Timendus corax+ ROM (M3's check), then tests for 8XY4 and
-  8XY5 carry and borrow, including when X is VF.
+- Implement actual sound output using SDL audio and test the Timendus
+  Beep ROM.
+- Continue with M5: compatibility options, speed control, pause/reset
+  and command-line ROM loading.
+- Test with actual CHIP-8 games. The project is not finished until
+  games can be played properly.
