@@ -5,7 +5,37 @@
 #include <iostream>
 #include <random>
 
+bool resetCPU(CPU& cpu, const char* filename) {
+    cpu.V.fill(0);
+    cpu.pc = PROGRAM_START;
+    cpu.I = 0;
 
+    cpu.stack.fill(0);
+    cpu.sp = 0;
+
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = 0; x < WIDTH; x++) {
+            cpu.disp[y][x] = 0;
+        }
+    }
+
+    cpu.delayTimer = 0;
+    cpu.soundTimer = 0;
+
+    cpu.keys.fill(false);
+    cpu.keyPressed.fill(false);
+    cpu.waitingForKey = false;
+    cpu.keyRegister = 0;
+
+    cpu.memory.fill(0);
+
+    for (int i = 0; i < 80; i++) {
+        cpu.memory[FONT_START + i] = FONT[i];
+    }
+
+    cpu.romEnd = PROGRAM_START;
+    return loadROM(cpu, filename);
+}
 
 bool loadROM(CPU& cpu, const char* filename){
     std::ifstream fin(filename, std::ios::binary);
@@ -106,14 +136,23 @@ bool executeInstruction(CPU& cpu){
                 }
                 case 1:{
                     cpu.V[X] |= cpu.V[Y];
+                    if (cpu.quirks.logicResetsVF) {
+                        cpu.V[0xF] = 0;
+                    }
                     break;
                 }
                 case 2:{
                     cpu.V[X] &= cpu.V[Y];
+                    if (cpu.quirks.logicResetsVF) {
+                        cpu.V[0xF] = 0;
+                    }
                     break;
                 }
                 case 3:{
                     cpu.V[X] ^= cpu.V[Y];
+                    if (cpu.quirks.logicResetsVF) {
+                        cpu.V[0xF] = 0;
+                    }
                     break;
                 }
                 case 4:{
@@ -134,7 +173,7 @@ bool executeInstruction(CPU& cpu){
                     break;
                 }
                 case 6:{
-                    //cpu.V[X] = cpu.V[Y]; //for old
+                    if (cpu.quirks.shiftUsesVY) cpu.V[X] = cpu.V[Y];
                     std::uint8_t value = cpu.V[X];
 
                     cpu.V[X] = value >> 1;
@@ -142,7 +181,7 @@ bool executeInstruction(CPU& cpu){
                     break;
                 }
                 case 0x000E:{
-                    //cpu.V[X] = cpu.V[Y]; //for old
+                    if (cpu.quirks.shiftUsesVY) cpu.V[X] = cpu.V[Y];
                     std::uint8_t value = cpu.V[X];
 
                     cpu.V[X] = value << 1;
@@ -186,7 +225,8 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0xB:{
-            cpu.pc = cpu.V[0] + NNN; //ambguous
+            if (cpu.quirks.jumpUsesVX) cpu.pc = cpu.V[X] + NN;
+            else cpu.pc = cpu.V[0] + NNN;
             break;
         }
 
@@ -210,8 +250,16 @@ bool executeInstruction(CPU& cpu){
                 uint8_t val = cpu.memory[cpu.I + i];
                 
                 for (int pos = 7; pos >= 0; pos--){
-                    int screenX = (x_coord + (7 - pos)) % WIDTH;
-                    int screenY = (y_coord + i) % HEIGHT;
+                    int screenX = x_coord + (7 - pos);
+                    int screenY = y_coord + i;
+
+                    if (cpu.quirks.clipSprites) {
+                        if (screenX >= WIDTH || screenY >= HEIGHT) continue;
+                    }
+                    else {
+                        screenX %= WIDTH;
+                        screenY %= HEIGHT;
+                    }
 
                     uint8_t spriteBit = (val >> pos) & 1;
             
@@ -280,18 +328,24 @@ bool executeInstruction(CPU& cpu){
                 cpu.memory[cpu.I + 1] = (n / 10) % 10;
                 cpu.memory[cpu.I + 2] = n % 10;
             }
-            else if (NN == 0x55){
+            else if (NN == 0x55) {
                 if (cpu.I + X >= MEMORY_SIZE) return false;
 
-                for (int i=0; i<=X; i++){
-                    cpu.memory[cpu.I + i] = cpu.V[i];  //+1 for older versions
+                for (int i = 0; i <= X; i++) {
+                    cpu.memory[cpu.I + i] = cpu.V[i];
+                }
+                if (cpu.quirks.loadStoreIncrementsI) {
+                    cpu.I += X + 1;
                 }
             }
-            else if (NN == 0x65){
+            else if (NN == 0x65) {
                 if (cpu.I + X >= MEMORY_SIZE) return false;
 
-                for (int i=0; i<=X; i++){
-                    cpu.V[i] = cpu.memory[cpu.I + i]; //+1 for older versions
+                for (int i = 0; i <= X; i++) {
+                    cpu.V[i] = cpu.memory[cpu.I + i];
+                }
+                if (cpu.quirks.loadStoreIncrementsI) {
+                    cpu.I += X + 1;
                 }
             }
             else{

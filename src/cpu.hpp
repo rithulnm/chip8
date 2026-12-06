@@ -5,8 +5,18 @@
 #include <array>
 #include <random>
 
+struct Quirks {
+    bool shiftUsesVY = false;
+    bool loadStoreIncrementsI = false;
+    bool clipSprites = false;
+    bool jumpUsesVX = false;
+    bool logicResetsVF = false;
+};
+
 struct CPU {
+
     CPU();
+    Quirks quirks;
     
     std::array<std::uint8_t, MEMORY_SIZE> memory {};
     std::array<std::uint8_t, V_REG_SIZE> V{};
@@ -34,3 +44,4 @@ bool loadROM(CPU& cpu, const char* filename);
 bool executeInstruction(CPU& cpu);
 void tickTimers(CPU& cpu);
 void handleKeyPress(CPU& cpu);
+bool resetCPU(CPU& cpu, const char* filename);

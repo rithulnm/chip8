@@ -81,9 +81,6 @@
   wraps. Memory check is I + N > MEMORY_SIZE because the last byte read
   is I + N - 1.
 
-**Open (M5 quirks)**
-- Sprites wrap at the screen edge; the original clipped them.
-
 ## 2026-12-05 to 06: M3 (remaining opcodes and unit tests)
 
 **Done**
@@ -171,10 +168,59 @@
 - Passing the five Timendus tests gives confidence in the current
   opcode implementation, flags, selected quirks and keypad behaviour.
 
-**Next**
-- Implement actual sound output using SDL audio and test the Timendus
-  Beep ROM.
-- Continue with M5: compatibility options, speed control, pause/reset
-  and command-line ROM loading.
-- Test with actual CHIP-8 games. The project is not finished until
-  games can be played properly.
+## 2026-12-06 to 07: M5 (compatibility quirks and runtime controls)
+
+**Done**
+- Added configurable compatibility quirks:
+  - Shift behaviour (VX or VY).
+  - Load/store behaviour for I.
+  - Sprite clipping versus wrapping.
+  - Jump behaviour (V0 or VX).
+  - Whether logic operations reset VF.
+- Implemented the CHIP-48-style jump behaviour as VX + NN.
+- Added the option for shifts to use VY before storing the result in VX.
+- Added pause/resume using P.
+- Added instruction speed controls using `=` and `-`, with a range of
+  1 to 100 instructions per frame.
+- Added reset using Backspace.
+- Reset clears CPU/game state and reloads the ROM while preserving
+  runtime settings and compatibility configuration.
+
+**Audio**
+- Added SDL2 audio output without requiring SDL2_mixer.
+- Generated a 440 Hz square-wave buzzer using SDL's audio callback.
+- Connected audio playback to the CHIP-8 sound timer.
+- Sound starts while the sound timer is active and stops when it
+  reaches zero.
+- Verified the audio implementation using the Timendus sound tests.
+- Audio works correctly.
+
+**Milestone result**
+- M5 complete. The core CHIP-8 emulator implementation and runtime
+  controls are working.
+- The emulator now supports CPU execution, graphics, keyboard input,
+  timers, sound and compatibility quirks.
+
+## Next: M6 (usability, game testing and release)
+
+**Planned**
+- Add command-line ROM loading instead of relying on a hardcoded
+  filename.
+- Add a way to select compatibility/quirk configurations.
+- Test with actual CHIP-8 games:
+  - Pong
+  - Space Invaders
+  - Tetris
+  - Breakout
+- Fix any compatibility or gameplay issues discovered during testing.
+- Design a custom boot splash screen:
+  - PELIT
+  - RITHUL'S CHIP 8
+- Write the README with build instructions, controls and architecture.
+- Add screenshots and a gameplay recording.
+- Prepare the GitHub repository for release.
+
+**Goal**
+- A polished CHIP-8 emulator that can load and play real games, with
+  documented controls, build instructions and a presentable GitHub
+  release.
