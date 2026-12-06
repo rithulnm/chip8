@@ -9,3 +9,5 @@ constexpr std::uint16_t MEMORY_SIZE = 4096;
 constexpr std::uint16_t PROGRAM_START = 0x200;
 
 constexpr int STACK_SIZE = 16;
+
+constexpr std::uint16_t FONT_START = 0x050;

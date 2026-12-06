@@ -6,6 +6,8 @@
 #include <random>
 
 struct CPU {
+    CPU();
+    
     std::array<std::uint8_t, MEMORY_SIZE> memory {};
     std::array<std::uint8_t, V_REG_SIZE> V{};
     std::uint8_t disp[HEIGHT][WIDTH] {};
@@ -17,9 +19,18 @@ struct CPU {
     std::array<std::uint16_t, STACK_SIZE> stack {};
     uint8_t sp {0};
 
+    uint8_t delayTimer = 0;
+    uint8_t soundTimer = 0;
+    std::array<bool, 16> keys{};
+    std::array<bool, 16> keyPressed{};
+    bool waitingForKey = false;
+    uint8_t keyRegister = 0;
+    
     std::mt19937 gen {std::random_device{}()};
     std::uniform_int_distribution<> distrib {0, 255};
 };
 
 bool loadROM(CPU& cpu, const char* filename);
 bool executeInstruction(CPU& cpu);
+void tickTimers(CPU& cpu);
+void handleKeyPress(CPU& cpu);

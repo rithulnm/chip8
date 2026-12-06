@@ -1,7 +1,11 @@
 #include "cpu.hpp"
+#include "fonts.hpp"
+
 #include <fstream>
 #include <iostream>
 #include <random>
+
+
 
 bool loadROM(CPU& cpu, const char* filename){
     std::ifstream fin(filename, std::ios::binary);
@@ -222,11 +226,80 @@ bool executeInstruction(CPU& cpu){
             break;
         }
 
-        case 0xE:{
-            if (NN == 0x9E){
-                
+        case 0xE: {
+            if (NN != 0x9E && NN != 0xA1) {
+                return false;
             }
+
+            if (cpu.V[X] >= 16) {
+                return false;
+            }
+
+            bool pressed = cpu.keys[cpu.V[X]];
+
+            if (NN == 0x9E && pressed) {
+                cpu.pc += 2;
+            }
+            else if (NN == 0xA1 && !pressed) {
+                cpu.pc += 2;
+            }
+
+            break;
         }
+
+        case 0xF:{
+            if (NN == 0x07){
+                cpu.V[X] = cpu.delayTimer;
+            }
+            else if (NN == 0x15){
+                 cpu.delayTimer = cpu.V[X];
+            }
+            else if (NN == 0x18){
+                 cpu.soundTimer = cpu.V[X];
+            }
+            else if (NN == 0x1E){
+                cpu.I += cpu.V[X];
+            }
+            else if (NN == 0x0A){
+                for (int i = 0; i < 16; i++){
+                    cpu.keyPressed[i] = false;
+                }
+                cpu.waitingForKey = true;
+                cpu.keyRegister = X;
+            }
+            else if (NN == 0x29){
+                if (cpu.V[X] > 0xF) return false;
+                cpu.I = FONT_START + (cpu.V[X] * 5);
+            }
+            else if (NN == 0x33){
+                if (cpu.I > MEMORY_SIZE - 3) return false;
+
+                std::uint8_t n = cpu.V[X];
+
+                cpu.memory[cpu.I] = n / 100;
+                cpu.memory[cpu.I + 1] = (n / 10) % 10;
+                cpu.memory[cpu.I + 2] = n % 10;
+            }
+            else if (NN == 0x55){
+                if (cpu.I + X >= MEMORY_SIZE) return false;
+
+                for (int i=0; i<=X; i++){
+                    cpu.memory[cpu.I + i] = cpu.V[i];  //+1 for older versions
+                }
+            }
+            else if (NN == 0x65){
+                if (cpu.I + X >= MEMORY_SIZE) return false;
+
+                for (int i=0; i<=X; i++){
+                    cpu.V[i] = cpu.memory[cpu.I + i]; //+1 for older versions
+                }
+            }
+            else{
+                return false;
+            }
+            break;
+        }
+
 
         default:{
             return false;
@@ -234,4 +307,29 @@ bool executeInstruction(CPU& cpu){
     }
     
     return true;
+}
+
+void tickTimers(CPU& cpu){
+    if (cpu.delayTimer > 0) cpu.delayTimer--;
+    if (cpu.soundTimer > 0) cpu.soundTimer--;
+}
+
+void handleKeyPress(CPU& cpu){
+    if (cpu.waitingForKey){
+        for (int i=0; i<16; i++){
+            if (cpu.keyPressed[i]){
+                cpu.V[cpu.keyRegister] = i;
+                cpu.keyPressed[i] = false;
+                cpu.waitingForKey = false;
+
+                break;
+            }
+        }
+    }
+}
+
+CPU::CPU() {
+    for (int i = 0; i < 80; i++) {
+        memory[FONT_START + i] = FONT[i];
+    }
 }

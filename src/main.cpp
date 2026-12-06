@@ -5,9 +5,8 @@
 int main(int argc, char* argv[]){
 
     CPU cpu;
-    cpu.memory[0x300] = 0xC3;
 
-    if (!loadROM(cpu, "tests/3-corax+.ch8")) {
+    if (!loadROM(cpu, "tests/6-keypad.ch8")) {
         return 1;
     }
 
@@ -19,18 +18,26 @@ int main(int argc, char* argv[]){
     bool isRunning = true;
 
     while(isRunning){
-        isRunning = handleEvents();
+        isRunning = handleEvents(cpu.keys, cpu.keyPressed);
+        if (cpu.waitingForKey) handleKeyPress(cpu);
 
-        for (int i = 0; i < 10 && isRunning; i++) {
-            if (!executeInstruction(cpu)) {
-                isRunning = false;
-                std::cout << "Stopped. pc=0x" << std::hex << cpu.pc
-                  << " last opcode=0x"
-                  << ((cpu.memory[cpu.pc - 2] << 8) | cpu.memory[cpu.pc - 1])
-                  << std::dec << "\n";
-                return 1;
+        if (!cpu.waitingForKey) {
+            for (int i = 0; i < 10 && isRunning; i++) {
+                if (!executeInstruction(cpu)) {
+                    isRunning = false;
+                    std::cout << "Stopped. pc=0x" << std::hex << cpu.pc
+                    << " last opcode=0x"
+                    << ((cpu.memory[cpu.pc - 2] << 8) | cpu.memory[cpu.pc - 1])
+                    << std::dec << "\n";
+                    return 1;
+                }
+
+                if (cpu.waitingForKey) break;
             }
         }
+
+
+        tickTimers(cpu);
         render(renderer, cpu.disp);
         SDL_Delay(16);
     }

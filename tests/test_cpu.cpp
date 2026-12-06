@@ -3,6 +3,14 @@
 
 static int failures = 0;
 
+static void testFX0A();
+static void testFX0AExecution();
+static void testFX29();
+static void testFX33();
+static void testFX55();
+static void testFX65();
+static void testFontInitialization();
+
 static void check(const char* name, int expected, int actual) {
     if (expected == actual) {
         std::cout << "PASS: " << name << "\n";
@@ -1022,6 +1030,456 @@ int main() {
 
     std::cout << "------------------------------------------------------------------------------------------------\n";
 
+
+    std::cout << "\n\nFXNN\nTimerTests\n";
+
+    std::cout << "FX07\n";
+    {
+        CPU cpu;
+        cpu.delayTimer = 120;
+        loadInstruction(cpu, 0xF507);
+        executeInstruction(cpu);
+        check("Normal Value", 120, cpu.V[0x05]);
+    }
+
+    {
+        CPU cpu;
+        cpu.delayTimer = 120;
+        loadInstruction(cpu, 0xF307);
+        executeInstruction(cpu);
+        check("Setting Value", 120, cpu.V[0x03]);
+    }
+
+    {
+        CPU cpu;
+        cpu.delayTimer = 75;
+        loadInstruction(cpu, 0xF207);
+        executeInstruction(cpu);
+        check("No Modify", 75, cpu.delayTimer);
+    }
+
+    std::cout << "\nFX15\n";
+    {
+        CPU cpu;
+        cpu.V[0x05] = 120;
+        loadInstruction(cpu, 0xF515);
+        executeInstruction(cpu);
+        check("Normal Value", 120, cpu.delayTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x03] = 0;
+        loadInstruction(cpu, 0xF315);
+        executeInstruction(cpu);
+        check("Zero Value", 0, cpu.delayTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x07] = 200;
+        loadInstruction(cpu, 0xF715);
+        executeInstruction(cpu);
+        check("No Modify", 200, cpu.V[7]);
+    }
+
+    std::cout << "\nFX18\n";
+    {
+        CPU cpu;
+        cpu.V[0x05] = 60;
+        loadInstruction(cpu, 0xF518);
+        executeInstruction(cpu);
+        check("Normal Value", 60, cpu.soundTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x03] = 0;
+        loadInstruction(cpu, 0xF318);
+        executeInstruction(cpu);
+        check("Zero Value", 0, cpu.soundTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x07] = 180;
+        loadInstruction(cpu, 0xF718);
+        executeInstruction(cpu);
+        check("No Modify", 180, cpu.V[7]);
+    }
+
+    std::cout << "\ntickTimer()\n";
+    {
+        CPU cpu;
+        cpu.delayTimer = 10;
+        tickTimers(cpu);
+        check("Delay decrements", 9, cpu.delayTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.soundTimer = 5;
+        tickTimers(cpu);
+        check("Sound decrements", 4, cpu.soundTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.delayTimer = 10;
+        cpu.soundTimer = 10;
+        tickTimers(cpu);
+        check("Both ->Delay decrements", 9, cpu.delayTimer);
+        check("Both ->Sound decrements", 9, cpu.soundTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.delayTimer = 0;
+        cpu.soundTimer = 0;
+        tickTimers(cpu);
+        check("Both Zero ->Delay decrements", 0, cpu.delayTimer);
+        check("Both Zero->Sound decrements", 0, cpu.soundTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.delayTimer = 1;
+        tickTimers(cpu);
+        check("Delay decrements 1", 0, cpu.delayTimer);
+        check("Delay decrements 2", 0, cpu.delayTimer);
+    }
+
+    {
+        CPU cpu;
+        cpu.soundTimer = 1;
+        tickTimers(cpu);
+        check("Sound decrements 1", 0, cpu.soundTimer);
+        check("Sound decrements 2", 0, cpu.soundTimer);
+    }
+
+    testFX0A();
+    testFX0AExecution();
+
+    std::cout << "\nFX29\n";
+    {
+        CPU cpu;
+        cpu.V[0x0] = 0x0;
+        loadInstruction(cpu, 0xF029);
+        executeInstruction(cpu);
+        check("First Font Char", 0x050, cpu.I);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x1] = 0x1;
+        loadInstruction(cpu, 0xF129);
+        executeInstruction(cpu);
+        check("Second Font Char", 0x055, cpu.I);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0x5] = 0x5;
+        loadInstruction(cpu, 0xF529);
+        executeInstruction(cpu);
+        check("First Font Char", 0x069, cpu.I);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0xA] = 0xA;
+        loadInstruction(cpu, 0xFA29);
+        executeInstruction(cpu);
+        check("First Font Char", 0x082, cpu.I);
+    }
+
+    {
+        CPU cpu;
+        cpu.V[0xF] = 0xF;
+        loadInstruction(cpu, 0xFF29);
+        executeInstruction(cpu);
+        check("First Font Char", 0x09B, cpu.I);
+    }
+
+    testFX29();
+    testFX33();
+    testFX55();
+    testFX65();
+    testFontInitialization();
+
+
+    std::cout << "------------------------------------------------------------------------------------------------\n";
+
+
     std::cout << failures << " test(s) failed\n";
     return failures == 0 ? 0 : 1;
+}
+
+
+static void testFX0A() {
+    std::cout << "\nFX0A\n";
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = true;
+        cpu.keyRegister = 1;
+        cpu.V[1] = 42;
+
+        handleKeyPress(cpu);
+
+        check("No key pressed - still waiting", 1, cpu.waitingForKey);
+        check("No key pressed - register unchanged", 42, cpu.V[1]);
+    }
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = true;
+        cpu.keyRegister = 1;
+        cpu.keyPressed[5] = true;
+
+        handleKeyPress(cpu);
+
+        check("Stores pressed key", 5, cpu.V[1]);
+        check("Stops waiting after key press", 0, cpu.waitingForKey);
+        check("Consumes key press event", 0, cpu.keyPressed[5]);
+    }
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = true;
+        cpu.keyRegister = 2;
+        cpu.keys[5] = true;
+        cpu.keyPressed[5] = true;
+
+        handleKeyPress(cpu);
+
+        check("Held key state preserved", 1, cpu.keys[5]);
+    }
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = true;
+        cpu.keyRegister = 3;
+        cpu.V[1] = 10;
+        cpu.V[2] = 20;
+        cpu.V[3] = 30;
+        cpu.keyPressed[7] = true;
+
+        handleKeyPress(cpu);
+
+        check("Correct destination register", 7, cpu.V[3]);
+        check("Other register 1 unchanged", 10, cpu.V[1]);
+        check("Other register 2 unchanged", 20, cpu.V[2]);
+    }
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = false;
+        cpu.keyRegister = 1;
+        cpu.keyPressed[5] = true;
+
+        handleKeyPress(cpu);
+
+        check("Does nothing when not waiting", 0, cpu.V[1]);
+        check("Does not consume key when not waiting", 1, cpu.keyPressed[5]);
+    }
+
+    {
+        CPU cpu;
+        cpu.waitingForKey = true;
+        cpu.keyRegister = 1;
+        cpu.keyPressed[3] = true;
+        cpu.keyPressed[5] = true;
+
+        handleKeyPress(cpu);
+
+        check("Chooses lowest pressed key", 3, cpu.V[1]);
+        check("Consumes selected key", 0, cpu.keyPressed[3]);
+        check("Leaves other key event", 1, cpu.keyPressed[5]);
+    }
+}
+
+static void testFX0AExecution() {
+    std::cout << "\nFX0A Execution\n";
+
+    {
+        CPU cpu;
+        loadInstruction(cpu, 0xF10A);
+
+        bool result = executeInstruction(cpu);
+
+        check("FX0A executes successfully", 1, result);
+        check("Enters waiting state", 1, cpu.waitingForKey);
+        check("Stores destination register", 1, cpu.keyRegister);
+        check("PC advances past FX0A", PROGRAM_START + 2, cpu.pc);
+    }
+
+    {
+        CPU cpu;
+        cpu.keyPressed[5] = true;
+        loadInstruction(cpu, 0xF10A);
+
+        executeInstruction(cpu);
+
+        check("Clears stale key press", 0, cpu.keyPressed[5]);
+        check("Still waiting after stale key", 1, cpu.waitingForKey);
+    }
+
+    std::cout << "------------------------------------------------------------------------------------------------\n";
+}
+
+static void testFX29() {
+    CPU cpu;
+
+    loadInstruction(cpu, 0xF029);
+    cpu.V[0] = 0;
+    executeInstruction(cpu);
+    check("FX29 digit 0", 0x050, cpu.I);
+
+    loadInstruction(cpu, 0xF129);
+    cpu.V[1] = 1;
+    executeInstruction(cpu);
+    check("FX29 digit 1", 0x055, cpu.I);
+
+    loadInstruction(cpu, 0xF529);
+    cpu.V[5] = 5;
+    executeInstruction(cpu);
+    check("FX29 digit 5", 0x069, cpu.I);
+
+    loadInstruction(cpu, 0xFA29);
+    cpu.V[0xA] = 10;
+    executeInstruction(cpu);
+    check("FX29 digit A", 0x082, cpu.I);
+
+    loadInstruction(cpu, 0xFF29);
+    cpu.V[0xF] = 15;
+    executeInstruction(cpu);
+    check("FX29 digit F", 0x09B, cpu.I);
+
+    loadInstruction(cpu, 0xF229);
+    cpu.V[2] = 16;
+    check("FX29 rejects invalid digit", 0, executeInstruction(cpu));
+}
+
+static void testFX33() {
+    
+    CPU cpu;
+
+    loadInstruction(cpu, 0xF333);
+    cpu.I = 0x300;
+    cpu.V[3] = 147;
+    executeInstruction(cpu);
+
+    check("FX33 hundreds", 1, cpu.memory[0x300]);
+    check("FX33 tens", 4, cpu.memory[0x301]);
+    check("FX33 ones", 7, cpu.memory[0x302]);
+
+    loadInstruction(cpu, 0xF333);
+    cpu.I = 0x300;
+    cpu.V[3] = 255;
+    executeInstruction(cpu);
+
+    check("FX33 maximum hundreds", 2, cpu.memory[0x300]);
+    check("FX33 maximum tens", 5, cpu.memory[0x301]);
+    check("FX33 maximum ones", 5, cpu.memory[0x302]);
+
+    loadInstruction(cpu, 0xF333);
+    cpu.I = 0x300;
+    cpu.V[3] = 0;
+    executeInstruction(cpu);
+
+    check("FX33 zero hundreds", 0, cpu.memory[0x300]);
+    check("FX33 zero tens", 0, cpu.memory[0x301]);
+    check("FX33 zero ones", 0, cpu.memory[0x302]);
+
+    loadInstruction(cpu, 0xF333);
+    cpu.I = MEMORY_SIZE - 3;
+    cpu.V[3] = 123;
+    check("FX33 last valid memory location", 1, executeInstruction(cpu));
+    check("FX33 writes last valid byte", 3, cpu.memory[MEMORY_SIZE - 1]);
+
+    loadInstruction(cpu, 0xF333);
+    cpu.I = MEMORY_SIZE - 2;
+    check("FX33 rejects out of bounds", 0, executeInstruction(cpu));
+}
+
+static void testFX55() {
+    CPU cpu;
+
+    loadInstruction(cpu, 0xF255);
+    cpu.I = 0x300;
+
+    cpu.V[0] = 10;
+    cpu.V[1] = 20;
+    cpu.V[2] = 30;
+
+    check("FX55 executes", 1, executeInstruction(cpu));
+
+    check("FX55 stores V0", 10, cpu.memory[0x300]);
+    check("FX55 stores V1", 20, cpu.memory[0x301]);
+    check("FX55 stores VX", 30, cpu.memory[0x302]);
+
+    check("FX55 leaves I unchanged", 0x300, cpu.I);
+
+    loadInstruction(cpu, 0xF055);
+    cpu.I = MEMORY_SIZE - 1;
+    cpu.V[0] = 99;
+
+    check("FX55 stores at final memory byte", 1, executeInstruction(cpu));
+    check("FX55 final byte value", 99, cpu.memory[MEMORY_SIZE - 1]);
+
+    loadInstruction(cpu, 0xF155);
+    cpu.I = MEMORY_SIZE - 1;
+
+    check("FX55 rejects out of bounds", 0, executeInstruction(cpu));
+}
+
+static void testFX65() {
+    CPU cpu;
+
+    loadInstruction(cpu, 0xF265);
+    cpu.I = 0x300;
+
+    cpu.memory[0x300] = 10;
+    cpu.memory[0x301] = 20;
+    cpu.memory[0x302] = 30;
+
+    check("FX65 executes", 1, executeInstruction(cpu));
+
+    check("FX65 loads V0", 10, cpu.V[0]);
+    check("FX65 loads V1", 20, cpu.V[1]);
+    check("FX65 loads VX", 30, cpu.V[2]);
+
+    check("FX65 leaves I unchanged", 0x300, cpu.I);
+
+    loadInstruction(cpu, 0xF065);
+    cpu.I = MEMORY_SIZE - 1;
+    cpu.memory[MEMORY_SIZE - 1] = 77;
+
+    check("FX65 loads from final memory byte", 1, executeInstruction(cpu));
+    check("FX65 final register value", 77, cpu.V[0]);
+
+    loadInstruction(cpu, 0xF165);
+    cpu.I = MEMORY_SIZE - 1;
+
+    check("FX65 rejects out of bounds", 0, executeInstruction(cpu));
+}
+
+static void testFontInitialization() {
+    CPU cpu;
+
+    check("Font first byte", 0xF0, cpu.memory[FONT_START]);
+    check("Font second byte", 0x90, cpu.memory[FONT_START + 1]);
+
+    check("Font last character first byte",
+          0xF0, cpu.memory[FONT_START + 75]);
+
+    check("Font last character last byte",
+          0x80, cpu.memory[FONT_START + 79]);
+
+    check("Memory before font remains zero",
+          0, cpu.memory[FONT_START - 1]);
+
+    check("Memory after font remains zero",
+          0, cpu.memory[FONT_START + 80]);
 }
