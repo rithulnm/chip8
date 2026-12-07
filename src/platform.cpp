@@ -126,7 +126,7 @@ void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]){
     SDL_RenderPresent(renderer);
 }
 
-bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed, int& instructionsPerFrame, bool& isPaused, bool& resetRequested) {
+bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed, int& instructionsPerSecond, bool& isPaused, bool& resetRequested) {
     SDL_Event ev;
 
     while (SDL_PollEvent(&ev) != 0) {
@@ -216,13 +216,13 @@ bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed,
                     break;
                 }
                 case SDLK_EQUALS:{
-                    if (instructionsPerFrame < 100)
-                        instructionsPerFrame++;
+                    if (instructionsPerSecond < 6000)
+                        instructionsPerSecond += 60;
                     break;
                 }
                 case SDLK_MINUS:{
-                    if (instructionsPerFrame > 1)
-                        instructionsPerFrame--;
+                    if (instructionsPerSecond > 60)
+                        instructionsPerSecond -= 60;
                     break;
                 }
                 case SDLK_p:{

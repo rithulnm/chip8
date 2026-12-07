@@ -387,3 +387,31 @@ CPU::CPU() {
         memory[FONT_START + i] = FONT[i];
     }
 }
+
+bool setQuirks(CPU& cpu, const std::string& preset){
+    if (preset == "chip8"){
+        cpu.quirks.shiftUsesVY = true;
+        cpu.quirks.loadStoreIncrementsI = true;
+        cpu.quirks.clipSprites = true;
+        cpu.quirks.jumpUsesVX = false;
+        cpu.quirks.logicResetsVF = true;
+    }
+    else if (preset == "chip48" || preset == "schip"){
+        cpu.quirks.shiftUsesVY = false;
+        cpu.quirks.loadStoreIncrementsI = false;
+        cpu.quirks.clipSprites = true;
+        cpu.quirks.jumpUsesVX = true;
+        cpu.quirks.logicResetsVF = false;
+    }
+    else if (preset == "custom"){
+        cpu.quirks.shiftUsesVY = false;
+        cpu.quirks.loadStoreIncrementsI = false;
+        cpu.quirks.clipSprites = false;
+        cpu.quirks.jumpUsesVX = false;
+        cpu.quirks.logicResetsVF = false;
+    }
+    else{
+        return false;
+    }
+    return true;
+}

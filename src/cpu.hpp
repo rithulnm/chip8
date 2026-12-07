@@ -4,6 +4,7 @@
 #include "constants.hpp"
 #include <array>
 #include <random>
+#include <string>
 
 struct Quirks {
     bool shiftUsesVY = false;
@@ -45,3 +46,4 @@ bool executeInstruction(CPU& cpu);
 void tickTimers(CPU& cpu);
 void handleKeyPress(CPU& cpu);
 bool resetCPU(CPU& cpu, const char* filename);
+bool setQuirks(CPU& cpu, const std::string& preset);
