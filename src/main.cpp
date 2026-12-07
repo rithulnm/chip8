@@ -2,27 +2,54 @@
 #include "cpu.hpp"
 #include <iostream>
 
-int main(int argc, char* argv[]){
+const char* getFaultMessage(CPUFault fault) {
+    switch (fault) {
+        case CPUFault::StackOverflow:
+            return "STACK OVERFLOW";
 
+        case CPUFault::StackUnderflow:
+            return "STACK UNDERFLOW";
+
+        case CPUFault::PCOutOfRange:
+            return "PC OUT OF RANGE";
+
+        case CPUFault::UnknownOpcode:
+            return "UNKNOWN OPCODE";
+
+        case CPUFault::MemoryOutOfRange:
+            return "MEMORY OUT OF RANGE";
+
+        default:
+            return "UNKNOWN FAULT";
+    }
+}
+
+int main(int argc, char* argv[]){
     CPU cpu;
 
     if (argc != 2 && argc != 4) {
-        std::cout << "Usage: chip8 <rom_path> [--preset <name>]\n";
+        std::cout << "Usage: ./build/chip8 <rom_path> [--preset <name>]\n";
         return 1;
     }
 
     const char* filename = argv[1];
+    const char* preset = "chip48";
+
     if (argc == 4) {
         if (std::string(argv[2]) != "--preset") {
             std::cout << "Invalid option\n";
             return 1;
         }
 
-        if (!setQuirks(cpu, argv[3])) {
-            std::cout << "Unknown preset\n";
-            return 1;
-        }
+        preset = argv[3];
     }
+
+    if (!setQuirks(cpu, preset)) {
+        std::cout << "Unknown preset\n";
+        return 1;
+    }
+
+    std::cout << "Preset: " << preset << '\n';
 
     if (!loadROM(cpu, filename)) {
         return 1;
@@ -33,6 +60,12 @@ int main(int argc, char* argv[]){
 
     if (!init(window, renderer)) return 1;
     if (!initAudio()) std::cout << "Continuing without sound.\n";
+
+    if (!showSplash(renderer)) {
+        shutdownAudio();
+        shutdown(window, renderer);
+        return 0;
+    }
 
     bool isRunning = true;
     bool isPaused = false;
@@ -79,16 +112,11 @@ int main(int argc, char* argv[]){
 
         if (cpu.waitingForKey) handleKeyPress(cpu);
 
-        if (!cpu.waitingForKey && !isPaused) {
+        if (cpu.fault == CPUFault::None && !cpu.waitingForKey && !isPaused) {
             instructionAccumulator += static_cast<double>(elapsed) * instructionsPerSecond;
             while(instructionAccumulator >= frequency && isRunning) {
                 if (!executeInstruction(cpu)) {
-                    isRunning = false;
-                    std::cout << "Stopped. pc=0x" << std::hex << cpu.pc
-                              << " last opcode=0x"
-                              << ((cpu.memory[cpu.pc - 2] << 8) | cpu.memory[cpu.pc - 1])
-                              << std::dec << "\n";
-                    //return 1;
+                    std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
                     break;
                 }
                 instructionAccumulator -= frequency;
@@ -101,7 +129,7 @@ int main(int argc, char* argv[]){
         }
 
 
-        if (!isPaused) {
+        if (cpu.fault == CPUFault::None && !isPaused) {
             timerAccumulator += static_cast<double>(elapsed);
 
             while (timerAccumulator >= timerInterval) {
@@ -112,8 +140,14 @@ int main(int argc, char* argv[]){
         else {
             timerAccumulator = 0.0;
         }
-        setSound(!isPaused && cpu.soundTimer > 0);
-        render(renderer, cpu.disp);
+        if (cpu.fault != CPUFault::None) {
+            setSound(false);
+            renderFault(renderer, getFaultMessage(cpu.fault));
+        }
+        else {
+            setSound(!isPaused && cpu.soundTimer > 0);
+            render(renderer, cpu.disp);
+        }
 
         Uint64 frameEnd = SDL_GetPerformanceCounter();
         double frameElapsed = static_cast<double>(frameEnd - frameStart);

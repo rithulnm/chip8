@@ -6,11 +6,20 @@
 #include <random>
 #include <string>
 
+enum class CPUFault {
+    None,
+    StackOverflow,
+    StackUnderflow,
+    PCOutOfRange,
+    MemoryOutOfRange,
+    UnknownOpcode
+};
+
 struct Quirks {
     bool shiftUsesVY = false;
     bool loadStoreIncrementsI = false;
-    bool clipSprites = false;
-    bool jumpUsesVX = false;
+    bool clipSprites = true;
+    bool jumpUsesVX = true;
     bool logicResetsVF = false;
 };
 
@@ -18,6 +27,7 @@ struct CPU {
 
     CPU();
     Quirks quirks;
+    CPUFault fault = CPUFault::None;
     
     std::array<std::uint8_t, MEMORY_SIZE> memory {};
     std::array<std::uint8_t, V_REG_SIZE> V{};

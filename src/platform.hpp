@@ -14,3 +14,5 @@ bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keyPressed, 
 bool initAudio();
 void setSound(bool playing);
 void shutdownAudio();
+bool showSplash(SDL_Renderer* renderer);
+void renderFault(SDL_Renderer* renderer, const char* message);

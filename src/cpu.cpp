@@ -6,6 +6,7 @@
 #include <random>
 
 bool resetCPU(CPU& cpu, const char* filename) {
+    cpu.fault = CPUFault::None;
     cpu.V.fill(0);
     cpu.pc = PROGRAM_START;
     cpu.I = 0;
@@ -63,6 +64,7 @@ bool loadROM(CPU& cpu, const char* filename){
 
 bool executeInstruction(CPU& cpu){
     if (cpu.pc < PROGRAM_START || cpu.pc + 1 >= cpu.romEnd) {
+        cpu.fault = CPUFault::PCOutOfRange;
         return false;
     }
 
@@ -90,11 +92,14 @@ bool executeInstruction(CPU& cpu){
             }
 
             else if (opcode == 0x00EE) {
-                if (cpu.sp == 0) return false;
+                if (cpu.sp == 0) {
+                    cpu.fault = CPUFault::StackUnderflow;
+                    return false;
+                }
                 cpu.pc = cpu.stack[--cpu.sp];
             }
             else {
-                return false;
+                // Ignore 0NNN instructions
             }
             break;
         }
@@ -105,7 +110,10 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0x2:{
-            if (cpu.sp >= cpu.stack.size()) return false;
+            if (cpu.sp >= cpu.stack.size()){
+                cpu.fault = CPUFault::StackOverflow;
+                return false;
+            }
 
             cpu.stack[cpu.sp++] = cpu.pc;
             cpu.pc = NNN;
@@ -123,7 +131,10 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0x5:{
-            if (N != 0) return false;
+            if (N != 0) {
+                cpu.fault = CPUFault::UnknownOpcode;
+                return false;
+            }
             if (cpu.V[X] == cpu.V[Y]) cpu.pc +=2;
             break;
         }
@@ -180,7 +191,7 @@ bool executeInstruction(CPU& cpu){
                     cpu.V[0xF] = (value & 0b0000'0001);
                     break;
                 }
-                case 0x000E:{
+                case 0xE:{
                     if (cpu.quirks.shiftUsesVY) cpu.V[X] = cpu.V[Y];
                     std::uint8_t value = cpu.V[X];
 
@@ -197,6 +208,7 @@ bool executeInstruction(CPU& cpu){
                     break;
                 }
                 default:{
+                    cpu.fault = CPUFault::UnknownOpcode;
                     return false;
                 }
             }
@@ -204,7 +216,10 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0x9:{
-            if (N != 0) return false;
+            if (N != 0) {
+                cpu.fault = CPUFault::UnknownOpcode;
+                return false;
+            }
             if (cpu.V[X] != cpu.V[Y]) cpu.pc +=2;
             break;
         }
@@ -242,6 +257,7 @@ bool executeInstruction(CPU& cpu){
 
             cpu.V[0xF] = 0;
             if (cpu.I + N > MEMORY_SIZE){
+                cpu.fault = CPUFault::MemoryOutOfRange;
                 return false;
             }
 
@@ -276,14 +292,12 @@ bool executeInstruction(CPU& cpu){
 
         case 0xE: {
             if (NN != 0x9E && NN != 0xA1) {
+                cpu.fault = CPUFault::UnknownOpcode;
                 return false;
             }
 
-            if (cpu.V[X] >= 16) {
-                return false;
-            }
-
-            bool pressed = cpu.keys[cpu.V[X]];
+            uint8_t key = cpu.V[X] & 0x0F;
+            bool pressed = cpu.keys[key];
 
             if (NN == 0x9E && pressed) {
                 cpu.pc += 2;
@@ -315,12 +329,14 @@ bool executeInstruction(CPU& cpu){
                 cpu.waitingForKey = true;
                 cpu.keyRegister = X;
             }
-            else if (NN == 0x29){
-                if (cpu.V[X] > 0xF) return false;
-                cpu.I = FONT_START + (cpu.V[X] * 5);
+           else if (NN == 0x29){
+                cpu.I = FONT_START + ((cpu.V[X] & 0x0F) * 5);
             }
             else if (NN == 0x33){
-                if (cpu.I > MEMORY_SIZE - 3) return false;
+                if (cpu.I > MEMORY_SIZE - 3){
+                    cpu.fault = CPUFault::MemoryOutOfRange;
+                    return false;
+                }
 
                 std::uint8_t n = cpu.V[X];
 
@@ -329,7 +345,10 @@ bool executeInstruction(CPU& cpu){
                 cpu.memory[cpu.I + 2] = n % 10;
             }
             else if (NN == 0x55) {
-                if (cpu.I + X >= MEMORY_SIZE) return false;
+                if (cpu.I + X >= MEMORY_SIZE){
+                    cpu.fault = CPUFault::MemoryOutOfRange;
+                    return false;
+                }
 
                 for (int i = 0; i <= X; i++) {
                     cpu.memory[cpu.I + i] = cpu.V[i];
@@ -339,7 +358,10 @@ bool executeInstruction(CPU& cpu){
                 }
             }
             else if (NN == 0x65) {
-                if (cpu.I + X >= MEMORY_SIZE) return false;
+                if (cpu.I + X >= MEMORY_SIZE){
+                    cpu.fault = CPUFault::MemoryOutOfRange;
+                    return false;
+                }
 
                 for (int i = 0; i <= X; i++) {
                     cpu.V[i] = cpu.memory[cpu.I + i];
@@ -349,6 +371,7 @@ bool executeInstruction(CPU& cpu){
                 }
             }
             else{
+                cpu.fault = CPUFault::UnknownOpcode;
                 return false;
             }
             break;
@@ -356,6 +379,7 @@ bool executeInstruction(CPU& cpu){
 
 
         default:{
+            cpu.fault = CPUFault::UnknownOpcode;
             return false;
         }
     }
