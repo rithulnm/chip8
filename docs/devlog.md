@@ -68,9 +68,11 @@
 - `main` prints the PC and last opcode when the CPU stops.
 
 **Decisions**
-- 8XY6 and 8XYE shift VX in place (the old version copied VY first).
-- 8XY1, 8XY2 and 8XY3 leave VF alone.
-- BNNN jumps to V0 + NNN.
+- 8XY6 and 8XYE shift VX in place in the CHIP-48-style configuration; the CHIP-8 compatibility setting can copy VY into VX before shifting.
+- 8XY1, 8XY2 and 8XY3 can reset VF depending on the selected compatibility setting.
+- BNNN follows the selected jump quirk:
+  - CHIP-8: `PC = V0 + NNN`.
+  - CHIP-48: `PC = VX + NN`.
 - In 8XY4, 8XY5, 8XY7 and the shifts, VF is written after the result, so the case where X is VF itself works.
 - 2NNN pushes PC after it has advanced by 2, so 00EE returns to the next instruction.
 - Unsupported opcodes stop execution instead of being silently ignored.
@@ -103,8 +105,8 @@
 
 **Decisions**
 - Kept held-key state (`keys`) separate from new keypress events (`keyPressed`). This allows EX9E/EXA1 to check whether a key is held, while FX0A waits for a new press.
-- FX0A pauses instruction execution without stopping event handling, rendering or timer updates.
-- FX55 and FX65 leave I unchanged in the current implementation.
+- FX0A pauses instruction execution without stopping event handling, rendering or timer updates. It waits for a keypress and release before storing the key in VX.
+- FX55 and FX65 use the selected compatibility setting for whether I increments after the operation.
 - FX29 uses five bytes per font character.
 
 **Problems and fixes**
@@ -120,11 +122,12 @@
   - Flags
   - Quirks
   - Keypad
-- All five tests passed.
+  - Sound
+- All six tests passed.
 
 **Learned**
 - Passing individual unit tests is not enough to establish emulator compatibility. External test ROMs exercise multiple instructions and systems together.
-- Passing the five Timendus tests gives confidence in the current opcode implementation, flags, selected quirks and keypad behaviour.
+- Passing the selected Timendus tests gives confidence in the current opcode implementation, flags, selected quirks, keypad behaviour and sound implementation.
 
 ## 2026-12-06 to 07: M5 (compatibility quirks and runtime controls)
 
@@ -135,8 +138,10 @@
   - Sprite clipping versus wrapping.
   - Jump behaviour (V0 or VX).
   - Whether logic operations reset VF.
+  - Display-wait behaviour for DXYN.
 - Implemented the CHIP-48-style jump behaviour as VX + NN.
 - Added the option for shifts to use VY before storing the result in VX.
+- Added the CHIP-8 display-wait behaviour, synchronizing drawing with the 60 Hz timer tick.
 - Added pause/resume using P.
 - Added instruction speed controls using `=` and `-`, with a range of 60 to 6000 instructions per second.
 - Added reset using Backspace.
@@ -147,7 +152,7 @@
 - Generated a 440 Hz square-wave buzzer using SDL's audio callback.
 - Connected audio playback to the CHIP-8 sound timer.
 - Sound starts while the sound timer is active and stops when it reaches zero.
-- Verified the audio implementation using the Timendus sound tests.
+- Verified the audio implementation using the Timendus sound test.
 - Audio works correctly.
 
 **Milestone result**
@@ -183,21 +188,27 @@
 - CPU execution stops on a fault while the SDL window remains open.
 - The display remains frozen, audio stops, and the fault reason is shown.
 - Backspace resets the CPU and reloads the current ROM.
-- Window-close events continue to work while the CPU is faulted.
+- Added ROM size validation to reject ROMs that cannot fit in available memory.
+- Added PC validation before instruction fetch.
+- Added keyboard-state synchronization after reset so held physical keys and emulator key state remain consistent.
+- Added DXYN display-wait handling so the CHIP-8 preset waits for a drawing opportunity instead of repeatedly executing a draw instruction.
 - Tested the fault conditions individually. All remaining fault tests passed.
 
 **Decisions**
 - CHIP-48 is the default preset because it provides the selected behaviour for the current game collection.
+- `schip` is an alias for the CHIP-48 preset; this does not imply full Super-CHIP support.
 - CPU faults are represented in the CPU state rather than printed or handled directly inside the CPU implementation.
 - A CPU fault must not terminate the SDL application. The emulator keeps the window alive so the fault can be inspected.
 - Reset reloads the same ROM. It resets the machine state but does not repair an invalid ROM.
+- Keyboard held-state and new keypress events remain separate, including after reset.
 
 **Problems and fixes**
 - The original stop behaviour closed the SDL window immediately after a CPU fault. Changed the execution loop so CPU execution halts independently of the application event loop.
 - Resetting a faulty ROM causes the same fault again. This is expected because the ROM itself has not changed.
+- Resetting while a physical key was held could leave the emulator's logical key state out of sync. Added keyboard-state synchronization after reset.
 
 **Milestone result**
-- M6 complete. ROM loading, preset selection, real-game testing, the custom boot screen and CPU fault handling are implemented and tested.
+- M6 complete. ROM loading, preset selection, real-game testing, the custom boot screen, CPU fault handling and final runtime edge-case fixes are implemented and tested.
 - PELIT is now a fully playable CHIP-8 emulator with runtime controls and a dedicated fault-handling path.
 
 ## Project completion
@@ -206,8 +217,15 @@
 - Implemented a CHIP-8 emulator from scratch in C++17 using SDL2.
 - Supports instruction execution, graphics, memory, stack operations, keypad input, timers and sound.
 - Includes configurable compatibility presets, command-line ROM loading, runtime controls and CPU fault handling.
-- Passes the selected Timendus compatibility tests and runs the tested game collection.
+- Includes CHIP-8 display-wait behaviour and keyboard-state synchronization after reset.
+- Passes the six selected Timendus compatibility tests and runs the tested game collection.
 - Includes a custom boot splash screen and a dedicated CPU fault screen.
+- Completed M0 through M6.
+
+**Optional future polish**
+- Add an audio amplitude ramp to smooth sound transitions.
+- Remove duplicate includes and standardise integer type spelling.
+- Review small code cleanups and run the full regression suite again before a tagged release.
 
 **Remaining release work**
 - Write the GitHub README.
