@@ -2,7 +2,7 @@
 
 ## The machine
 
-- Screen: 64x32 monochrome pixels. I store it as `disp[y][x]` (row first).
+- Screen: 64×32 monochrome pixels. I store it as `disp[y][x]` (row first).
 - Memory: 4096 bytes, with addresses from `0x000` to `0xFFF`.
 - Programs normally load at `0x200`.
 - 16 general-purpose 8-bit registers: `V0` to `VF`. `VF` is also used as a flag register.
@@ -20,7 +20,7 @@
 - Opcode = `(memory[pc] << 8) | memory[pc + 1]`. The first byte is the high byte.
 - The last safe memory address for the first byte of an opcode is `4094`, because the fetch also reads `pc + 1`.
 - Check that both bytes of an opcode are within memory before fetching.
-- If `pc` goes out of range, halt and print it. Do not wrap or reset: that hides the bug.
+- If `pc` goes out of range, halt and report it. Do not wrap or reset: that hides the bug.
 - `memory[4096] {}` zero-fills the array.
 - ROM loading starts at `PROGRAM_START` (`0x200`).
 - `romEnd` tracks the end of the bytes actually loaded.
@@ -75,7 +75,7 @@
 | `8XYE` | Shift VX left, VF = shifted-out bit |
 | `9XY0` | Skip if VX != VY |
 | `ANNN` | Set I = NNN |
-| `BNNN` | Jump to NNN + V0 (default behaviour) |
+| `BNNN` | Jump to NNN + V0 (CHIP-8 behaviour) |
 | `CXNN` | VX = random byte AND NN |
 | `DXYN` | Draw N-byte sprite at VX, VY |
 | `EX9E` | Skip if key in VX is pressed |
@@ -92,7 +92,7 @@
 
 - Legacy `0NNN` SYS instructions are not implemented.
 - Unknown or unsupported opcodes return failure and stop execution.
-- Invalid register values, memory accesses and stack operations should be checked rather than silently accepted.
+- Invalid register values, memory accesses and stack operations are checked rather than silently accepted.
 
 ## DXYN
 
@@ -101,7 +101,8 @@
 - Top bit is the leftmost pixel.
 - Drawing uses XOR: drawing a lit pixel over another lit pixel turns it off.
 - VF is set to 1 if any lit pixel is turned off; otherwise 0.
-- Starting coordinates wrap around the screen edges in the current implementation.
+- Starting coordinates wrap around the screen edges when the wrapping behaviour is selected.
+- Sprite clipping or wrapping can be controlled through the compatibility settings.
 - N = 0 draws zero rows in the current implementation.
 - The sprite bytes are read from memory starting at address `I`.
 - Check sprite memory bounds before reading.
@@ -115,7 +116,7 @@
 - `8XY5` sets VF to 1 when VX >= VY (no borrow).
 - `8XY7` sets VF to 1 when VY >= VX (no borrow).
 - `8XY6` and `8XYE` shift VX in place in the current implementation.
-- `8XY1`, `8XY2` and `8XY3` leave VF unchanged by default.
+- `8XY1`, `8XY2` and `8XY3` leave VF unchanged under the default `chip48` preset.
 - `2NNN` pushes the already-advanced `pc`. `00EE` pops it.
 - Check stack underflow and overflow.
 - `7XNN` does not change VF.
@@ -130,9 +131,9 @@
 - `FX18` sets the sound timer from VX.
 - `tickTimers()` decrements each timer if it is greater than zero.
 - The current main loop calls the timer update once per frame.
-- The timers should continue updating while `FX0A` is waiting for a keypress.
+- The timers continue updating while `FX0A` is waiting for a keypress.
 - Pausing the emulator stops instruction execution and timer updates.
-- A more precise future timing implementation can use elapsed time or SDL performance counters instead of relying only on frame delays.
+- A more precise future timing implementation could use elapsed time or SDL performance counters instead of relying only on frame delays.
 
 ## Keypad
 
@@ -173,12 +174,12 @@
   - `memory[I+2]` = ones
 - `FX55`: stores V0 through VX starting at memory[I].
 - `FX65`: loads V0 through VX from memory[I].
-- The current implementation leaves I unchanged after `FX55` and `FX65`.
+- The current implementation leaves I unchanged after `FX55` and `FX65` under the default `chip48` preset.
 - Check memory bounds before reading or writing.
 - The number of bytes transferred by `FX55` and `FX65` is X + 1.
 - These instructions include both V0 and VX.
 
-## Compatibility quirks
+## Compatibility quirks and presets
 
 Different CHIP-8 interpreters historically behaved differently. Quirks allow the emulator to reproduce some of those differences.
 
@@ -190,23 +191,43 @@ Current quirk settings:
 - `jumpUsesVX`: use the CHIP-48-style `BXNN` jump, where the target is VX + NN.
 - `logicResetsVF`: set VF to zero after `8XY1`, `8XY2` and `8XY3`.
 
-Default behaviour:
+Available presets:
+
+| Preset | Behaviour |
+|---|---|
+| `chip8` | Uses the older CHIP-8-style shift, memory-transfer and jump behaviours |
+| `chip48` | Uses VX for shifts, leaves I unchanged, clips sprites and uses the CHIP-48-style jump |
+| `schip` | Currently an alias for the `chip48` preset; this does not mean full Super-CHIP support |
+| `custom` | Uses the individually configured custom quirk values |
+
+Current default preset: `chip48`.
+
+The default `chip48` behaviour is:
 
 - Shifts use VX.
 - `FX55` and `FX65` leave I unchanged.
-- Sprites wrap around screen edges.
-- `BNNN` jumps to NNN + V0.
+- Sprites are clipped at screen edges.
+- `BNNN` uses the CHIP-48-style jump target: VX + NN.
 - Logic operations leave VF unchanged.
+
+The `chip8` preset enables the older behaviours:
+
+- Shifts use VY as the source.
+- `FX55` and `FX65` increment I.
+- Sprites wrap around screen edges.
+- `BNNN` uses NNN + V0.
+- Logic operations reset VF to zero.
 
 - Quirks are compatibility choices, not additional opcodes.
 - The same ROM can behave differently under different compatibility settings.
 - Test each quirk independently so one setting does not accidentally affect another.
+- The `schip` preset is only an alias at this stage. Super-CHIP-specific instructions and display modes are not implemented.
 
 ## Sound output
 
 - The sound timer is part of the CPU state.
-- When the sound timer is greater than zero, the emulator should produce a simple buzzer sound.
-- When it reaches zero, the sound should stop.
+- When the sound timer is greater than zero, the emulator produces a simple buzzer sound.
+- When it reaches zero, the sound stops.
 - Actual audio output uses SDL2's audio API. SDL2_mixer is not required for a simple square-wave buzzer.
 - The current implementation generates a 440 Hz square wave.
 - Audio uses a 44100 Hz sample rate and signed 16-bit mono samples.
@@ -226,14 +247,14 @@ Default behaviour:
 | Key | Action |
 |---|---|
 | `P` | Pause / resume |
-| `-` | Decrease instructions per frame |
-| `=` | Increase instructions per frame |
+| `-` | Decrease emulation speed |
+| `=` | Increase emulation speed |
 | `Backspace` | Reset and reload the current ROM |
 
-- Instructions per frame controls emulation speed.
-- The current default is 10 instructions per frame.
+- The speed control changes the instruction execution rate.
+- The current speed range is 60–6000 instructions per second.
 - The speed setting is separate from CPU state.
-- Event handling and rendering should continue while paused.
+- Event handling and rendering continue while paused.
 
 ## Structure
 
@@ -242,10 +263,10 @@ Default behaviour:
 - `constants.hpp` holds WIDTH, HEIGHT, SCALE, MEMORY_SIZE, PROGRAM_START and other shared constants.
 - `main.cpp` connects CPU and platform.
 - CPU owns the display array. Platform receives it and renders it.
-- CPU logic should remain testable without opening an SDL window.
-- The CPU and platform should not include each other's headers.
+- CPU logic remains testable without opening an SDL window.
+- The CPU and platform do not include each other's headers.
 - `main.cpp` is the part that connects them.
-- Keep emulator state inside the CPU object instead of using globals.
+- Emulator state is kept inside the CPU object instead of using globals.
 
 ## Main loop
 
@@ -256,7 +277,7 @@ A typical frame:
 1. Poll and process SDL events.
 2. Update CHIP-8 key states.
 3. Handle reset requests.
-4. If not paused and not waiting for a key, execute the configured number of instructions.
+4. If not paused and not waiting for a key, execute instructions at the configured speed.
 5. Tick the timers at approximately 60 Hz when not paused.
 6. Update sound output based on the sound timer.
 7. Render the display.
@@ -265,8 +286,8 @@ A typical frame:
 - `SDL_PollEvent` must be called repeatedly until the event queue is empty.
 - Do not block the main loop while waiting for `FX0A`.
 - Do not let a waiting `FX0A` stop event handling or timer updates.
-- Instructions per frame is a speed control, not a replacement for proper timer timing.
-- Rendering and event processing should continue while paused.
+- Instructions per second is a speed control, not a replacement for proper timer timing.
+- Rendering and event processing continue while paused.
 
 ## SDL functions
 
@@ -303,7 +324,7 @@ A typical frame:
 
 My own unit tests cover individual instruction behaviour, including arithmetic, flags, skips, stack operations, key handling and other core behaviour.
 
-Timendus tests passed:
+The following Timendus tests passed:
 
 - IBM Logo
 - Corax+ Opcode
@@ -312,9 +333,29 @@ Timendus tests passed:
 - Keypad
 - Sound
 
-- Passing these tests gives confidence in opcode behaviour, flags, selected quirks, keypad handling and sound output.
-- These tests do not guarantee every commercial or homebrew ROM will work perfectly.
-- Real games are still important for finding compatibility and timing issues.
+Real games tested successfully:
+
+- Pong
+- Space Invaders
+- Tetris
+- Breakout
+
+- Passing the Timendus tests gives confidence in opcode behaviour, flags, selected quirks, keypad handling and sound output.
+- Real games test multiple parts of the emulator working together, including input, graphics, timing and compatibility.
+- Passing tests does not guarantee every commercial or homebrew ROM will work perfectly.
+
+## Game ROM sources
+
+The ROM files are stored separately from the emulator project.
+
+| Game | ROM file | Source |
+|---|---|---|
+| Pong | `pong.ch8` | Exact download URL to be added |
+| Space Invaders | `space_invaders.ch8` | Exact download URL to be added |
+| Tetris | `tetris.ch8` | Exact download URL to be added |
+| Breakout | `breakout.ch8` | Exact download URL to be added |
+
+**Note:** The exact download websites were not recorded in the notes or earlier conversation history I could retrieve. Add the original source URLs here rather than guessing. Check the ROMs' redistribution terms before including any of them in the public GitHub repository.
 
 ## M5: Core emulator completion
 
@@ -337,24 +378,32 @@ Implemented:
 
 ## M6: Usability, games and release
 
-Remaining work:
+M6 is complete.
+
+Implemented:
 
 - Command-line ROM loading instead of a hardcoded ROM path.
-- A way to select compatibility/quirk configurations.
-- Test actual CHIP-8 games:
-  - Pong
-  - Space Invaders
-  - Tetris
-  - Breakout
-- Fix any compatibility or gameplay bugs found.
-- Design a custom boot/splash screen:
-  - `PELIT`
-  - `RITHUL'S CHIP 8`
-- Write a README with build instructions, controls and architecture.
-- Add screenshots or gameplay recordings.
-- Clean up the project and prepare a GitHub release.
+- Selectable compatibility presets.
+- Real-game testing with Pong, Space Invaders, Tetris and Breakout.
+- Compatibility and gameplay fixes discovered during testing.
+- Custom boot splash screen displaying `PELIT` and `RITHUL'S CHIP 8`.
+- Fault handling for invalid opcodes, stack errors, memory access and program-counter errors.
+- Fault display that keeps the SDL window open and allows reset.
+- Pause, speed controls and ROM reset.
 
-**M6 goal:** A polished CHIP-8 emulator that can load and play real games, with documented controls, build instructions and a presentable GitHub release.
+The emulator implementation and real-game testing are complete. The remaining work is release documentation and presentation.
+
+## Remaining release work
+
+- Finish the README with build instructions, controls, features and screenshots.
+- Include the technical/architecture notes.
+- Add screenshots or a short gameplay recording.
+- Add the exact game ROM source links to this document.
+- Review the repository structure and remove unnecessary build files or temporary files.
+- Check that a fresh clone can be built using the documented instructions.
+- Prepare the GitHub repository for public viewing.
+
+**Release goal:** A polished CHIP-8 emulator that can load and play real games, with documented controls, build instructions, architecture and a presentable GitHub repository.
 
 ## Rules I learned
 
@@ -367,9 +416,12 @@ Remaining work:
 - Keep the implementation simple enough that I can explain every part.
 - Passing tests is important, but actually playing games is the real test of the emulator.
 
-## Links
+## Links and references
+
+### CHIP-8 documentation and testing
 
 - SDL2 wiki: https://wiki.libsdl.org/SDL2/FrontPage
 - SDL2 full guide: https://thenumb.at/cpp-course/sdl2/04/04.html
 - Write a CHIP-8 emulator: https://tobiasvl.github.io/blog/write-a-chip-8-emulator/
 - Timendus CHIP-8 test suite: https://github.com/Timendus/chip8-test-suite
+- Game ROM Source: https://github.com/kripod/chip8-roms/blob/master/games/
