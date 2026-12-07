@@ -21,6 +21,7 @@ struct Quirks {
     bool clipSprites = true;
     bool jumpUsesVX = true;
     bool logicResetsVF = false;
+    bool displayWait = false;
 };
 
 struct CPU {
@@ -45,10 +46,15 @@ struct CPU {
     std::array<bool, 16> keys{};
     std::array<bool, 16> keyPressed{};
     bool waitingForKey = false;
+    bool keyLatched = false;
+    uint8_t latchedKey = 0;
     uint8_t keyRegister = 0;
     
     std::mt19937 gen {std::random_device{}()};
     std::uniform_int_distribution<> distrib {0, 255};
+
+    bool drawReady = false;
+    bool drawWaiting = false; 
 };
 
 bool loadROM(CPU& cpu, const char* filename);

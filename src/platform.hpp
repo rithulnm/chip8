@@ -16,3 +16,4 @@ void setSound(bool playing);
 void shutdownAudio();
 bool showSplash(SDL_Renderer* renderer);
 void renderFault(SDL_Renderer* renderer, const char* message);
+void syncKeyboardState(std::array<bool, 16>& keys);

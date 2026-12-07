@@ -126,6 +126,32 @@ void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]){
     SDL_RenderPresent(renderer);
 }
 
+void syncKeyboardState(std::array<bool, 16>& keys) {
+    SDL_PumpEvents();
+
+    const Uint8* state = SDL_GetKeyboardState(nullptr);
+
+    keys[0x1] = state[SDL_SCANCODE_1];
+    keys[0x2] = state[SDL_SCANCODE_2];
+    keys[0x3] = state[SDL_SCANCODE_3];
+    keys[0xC] = state[SDL_SCANCODE_4];
+
+    keys[0x4] = state[SDL_SCANCODE_Q];
+    keys[0x5] = state[SDL_SCANCODE_W];
+    keys[0x6] = state[SDL_SCANCODE_E];
+    keys[0xD] = state[SDL_SCANCODE_R];
+
+    keys[0x7] = state[SDL_SCANCODE_A];
+    keys[0x8] = state[SDL_SCANCODE_S];
+    keys[0x9] = state[SDL_SCANCODE_D];
+    keys[0xE] = state[SDL_SCANCODE_F];
+
+    keys[0xA] = state[SDL_SCANCODE_Z];
+    keys[0x0] = state[SDL_SCANCODE_X];
+    keys[0xB] = state[SDL_SCANCODE_C];
+    keys[0xF] = state[SDL_SCANCODE_V];
+}
+
 bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed, int& instructionsPerSecond, bool& isPaused, bool& resetRequested) {
     SDL_Event ev;
 
@@ -231,6 +257,7 @@ bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed,
                 }
                 case SDLK_BACKSPACE:{
                     resetRequested = true;
+                    break;
                 }
             }
         }

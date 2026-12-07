@@ -3,14 +3,14 @@
 
 #include <fstream>
 #include <iostream>
-#include <random>
 
 bool resetCPU(CPU& cpu, const char* filename) {
     cpu.fault = CPUFault::None;
     cpu.V.fill(0);
     cpu.pc = PROGRAM_START;
     cpu.I = 0;
-
+    cpu.drawReady = false;
+    cpu.drawWaiting = false;
     cpu.stack.fill(0);
     cpu.sp = 0;
 
@@ -26,6 +26,8 @@ bool resetCPU(CPU& cpu, const char* filename) {
     cpu.keys.fill(false);
     cpu.keyPressed.fill(false);
     cpu.waitingForKey = false;
+    cpu.keyLatched = false;
+    cpu.latchedKey = 0;
     cpu.keyRegister = 0;
 
     cpu.memory.fill(0);
@@ -50,6 +52,12 @@ bool loadROM(CPU& cpu, const char* filename){
 
     std::streamsize bytesRead = fin.gcount();
 
+    if (fin.peek() != EOF) {
+        std::cout << "ROM is too large to fit in memory\n";
+        return false;
+    }
+
+
     if (bytesRead == 0) {
         std::cout << "ROM is empty\n";
         return false;
@@ -63,15 +71,22 @@ bool loadROM(CPU& cpu, const char* filename){
 }
 
 bool executeInstruction(CPU& cpu){
-    if (cpu.pc < PROGRAM_START || cpu.pc + 1 >= cpu.romEnd) {
+    if (cpu.pc >= MEMORY_SIZE - 1) {
         cpu.fault = CPUFault::PCOutOfRange;
         return false;
     }
 
     std::uint16_t opcode = (cpu.memory[cpu.pc] << 8) | cpu.memory[cpu.pc + 1];
-    cpu.pc += 2;
 
     std::uint8_t family = (opcode & 0xF000) >> 12;
+
+    if (family == 0xD && cpu.quirks.displayWait && !cpu.drawReady) {
+        cpu.drawWaiting = true;
+        return true;
+    }
+
+    cpu.pc += 2;
+
     std::uint8_t X = (opcode & 0x0F00) >> 8;
     std::uint8_t Y = (opcode & 0x00F0) >> 4;
     std::uint8_t N = (opcode & 0x000F);
@@ -251,6 +266,11 @@ bool executeInstruction(CPU& cpu){
         }
             
         case 0xD:{
+            if (cpu.quirks.displayWait) {
+                cpu.drawReady = false;
+                cpu.drawWaiting = false;
+            }
+        
             uint8_t x_coord = cpu.V[X] % WIDTH;
             uint8_t y_coord = cpu.V[Y] % HEIGHT;
 
@@ -323,13 +343,12 @@ bool executeInstruction(CPU& cpu){
                 cpu.I += cpu.V[X];
             }
             else if (NN == 0x0A){
-                for (int i = 0; i < 16; i++){
-                    cpu.keyPressed[i] = false;
-                }
+                cpu.keyPressed.fill(false);
                 cpu.waitingForKey = true;
+                cpu.keyLatched = false;
                 cpu.keyRegister = X;
             }
-           else if (NN == 0x29){
+            else if (NN == 0x29){
                 cpu.I = FONT_START + ((cpu.V[X] & 0x0F) * 5);
             }
             else if (NN == 0x33){
@@ -393,16 +412,23 @@ void tickTimers(CPU& cpu){
 }
 
 void handleKeyPress(CPU& cpu){
-    if (cpu.waitingForKey){
-        for (int i=0; i<16; i++){
-            if (cpu.keyPressed[i]){
-                cpu.V[cpu.keyRegister] = i;
-                cpu.keyPressed[i] = false;
-                cpu.waitingForKey = false;
+    if (!cpu.waitingForKey) return;
 
+    if (!cpu.keyLatched) {
+        for (int i = 0; i < 16; i++) {
+            if (cpu.keyPressed[i]) {
+                cpu.latchedKey = i;
+                cpu.keyLatched = true;
+                cpu.keyPressed[i] = false;
                 break;
             }
         }
+    }
+
+    if (cpu.keyLatched && !cpu.keys[cpu.latchedKey]) {
+        cpu.V[cpu.keyRegister] = cpu.latchedKey;
+        cpu.waitingForKey = false;
+        cpu.keyLatched = false;
     }
 }
 
@@ -419,6 +445,7 @@ bool setQuirks(CPU& cpu, const std::string& preset){
         cpu.quirks.clipSprites = true;
         cpu.quirks.jumpUsesVX = false;
         cpu.quirks.logicResetsVF = true;
+        cpu.quirks.displayWait = true;
     }
     else if (preset == "chip48" || preset == "schip"){
         cpu.quirks.shiftUsesVY = false;
@@ -426,6 +453,7 @@ bool setQuirks(CPU& cpu, const std::string& preset){
         cpu.quirks.clipSprites = true;
         cpu.quirks.jumpUsesVX = true;
         cpu.quirks.logicResetsVF = false;
+        cpu.quirks.displayWait = false;
     }
     else if (preset == "custom"){
         cpu.quirks.shiftUsesVY = false;
@@ -433,6 +461,8 @@ bool setQuirks(CPU& cpu, const std::string& preset){
         cpu.quirks.clipSprites = false;
         cpu.quirks.jumpUsesVX = false;
         cpu.quirks.logicResetsVF = false;
+        cpu.quirks.displayWait = false;
+
     }
     else{
         return false;

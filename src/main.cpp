@@ -101,8 +101,12 @@ int main(int argc, char* argv[]){
         if (resetRequested) {
             timerAccumulator = 0.0;
             instructionAccumulator = 0.0;
+
             if (!resetCPU(cpu, filename)) {
                 isRunning = false;
+            }
+            else {
+                syncKeyboardState(cpu.keys);
             }
 
             isPaused = false;
@@ -113,18 +117,25 @@ int main(int argc, char* argv[]){
         if (cpu.waitingForKey) handleKeyPress(cpu);
 
         if (cpu.fault == CPUFault::None && !cpu.waitingForKey && !isPaused) {
-            instructionAccumulator += static_cast<double>(elapsed) * instructionsPerSecond;
-            while(instructionAccumulator >= frequency && isRunning) {
-                if (!executeInstruction(cpu)) {
-                    std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
-                    break;
-                }
-                instructionAccumulator -= frequency;
+            if (cpu.drawWaiting && !cpu.drawReady) {
+                instructionAccumulator = 0.0;
+            }
+            else {
+                instructionAccumulator += static_cast<double>(elapsed) * instructionsPerSecond;
 
-                if (cpu.waitingForKey) break;
+                while (instructionAccumulator >= frequency && isRunning) {
+                    if (!executeInstruction(cpu)) {
+                        std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
+                        break;
+                    }
+
+                    instructionAccumulator -= frequency;
+
+                    if (cpu.waitingForKey || cpu.drawWaiting) break;
+                }
             }
         }
-        else{
+        else {
             instructionAccumulator = 0.0;
         }
 
@@ -134,6 +145,7 @@ int main(int argc, char* argv[]){
 
             while (timerAccumulator >= timerInterval) {
                 tickTimers(cpu);
+                cpu.drawReady = true;
                 timerAccumulator -= timerInterval;
             }
         }
