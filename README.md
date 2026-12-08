@@ -6,20 +6,34 @@ PELIT implements the core CHIP-8 instruction set, graphics, keypad input, timers
 
 ## Screenshots
 
-### Boot screen
-![PELIT boot screen](docs/images/boot.png)
+<p align="center">
+  <img src="docs/images/boot.png" width="500" alt="PELIT boot screen">
+</p>
 
-### Gameplay
-
-![Tetris running in PELIT](docs/images/tetris.png)
-
-![Space Invaders running in PELIT](docs/images/spaceInvaders.png)
-
-![Dino Run running in PELIT](docs/images/dinorun.png)
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/images/tetris.png" width="400" alt="Tetris">
+      <br>Tetris
+    </td>
+    <td align="center">
+      <img src="docs/images/spaceInvaders.png" width="400" alt="Space Invaders">
+      <br>Space Invaders
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/images/dinorun.png" width="400" alt="Dino Run">
+      <br>Dino Run
+    </td>
+  </tr>
+</table>
 
 ## Gameplay Demo
 
-![Brix gameplay demo](docs/images/demo.gif)
+<p align="center">
+  <img src="docs/images/demo.gif" width="600" alt="Brix gameplay demo">
+</p>
 
 
 ## Features
