@@ -79,7 +79,7 @@ bool init(SDL_Window*& window,SDL_Renderer*& renderer){
         SDL_Quit();
         return false;
     }
-    window = SDL_CreateWindow("CHIP8",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,WIDTH*SCALE,HEIGHT*SCALE,SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("PELIT",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,WIDTH*SCALE,HEIGHT*SCALE,SDL_WINDOW_SHOWN);
     if (window == nullptr){
         std::cout << "Window Creation Error\n" << SDL_GetError() << std::endl;
         renderer = nullptr;

@@ -388,7 +388,7 @@ int main() {
 
     {
         CPU cpu;
-        cpu.V[0x0] = 0xA;
+        cpu.V[0x3] = 0xA;
         loadInstruction(cpu, 0xB300);
         executeInstruction(cpu);
         check("Normal offset", 0x30A, cpu.pc);
@@ -396,7 +396,7 @@ int main() {
 
     {
         CPU cpu;
-        cpu.V[0x0] = 0x0;
+        cpu.V[0x3] = 0x0;
         loadInstruction(cpu, 0xB300);
         executeInstruction(cpu);
         check("Zero offset", 0x300, cpu.pc);
@@ -404,7 +404,7 @@ int main() {
 
     {
         CPU cpu;
-        cpu.V[0x0] = 0xFF;
+        cpu.V[0xF] = 0xFF;
         loadInstruction(cpu, 0xBFFF);
         executeInstruction(cpu);
         check("Max offset", 0x10FE, cpu.pc);
@@ -1358,7 +1358,9 @@ static void testFX29() {
 
     loadInstruction(cpu, 0xF229);
     cpu.V[2] = 16;
-    check("FX29 rejects invalid digit", 0, executeInstruction(cpu));
+    bool result = executeInstruction(cpu);
+    check("FX29 masks value to hexadecimal digit", 1, result);
+    check("FX29 masked font address", 0x050, cpu.I);
 }
 
 static void testFX33() {
