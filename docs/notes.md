@@ -210,7 +210,7 @@ The default `chip48` behaviour is:
 - Shifts use VX.
 - `FX55` and `FX65` leave I unchanged.
 - Sprites are clipped at screen edges.
-- `BNNN` uses the CHIP-48-style jump target: VX + NN.
+- `BNNN` uses the CHIP-48-style jump target: VX + NNN.
 - Logic operations leave VF unchanged.
 - Display-wait behaviour is disabled.
 

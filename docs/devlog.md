@@ -72,7 +72,7 @@
 - 8XY1, 8XY2 and 8XY3 can reset VF depending on the selected compatibility setting.
 - BNNN follows the selected jump quirk:
   - CHIP-8: `PC = V0 + NNN`.
-  - CHIP-48: `PC = VX + NN`.
+  - CHIP-48: `PC = VX + NNN`.
 - In 8XY4, 8XY5, 8XY7 and the shifts, VF is written after the result, so the case where X is VF itself works.
 - 2NNN pushes PC after it has advanced by 2, so 00EE returns to the next instruction.
 - Unsupported opcodes stop execution instead of being silently ignored.
