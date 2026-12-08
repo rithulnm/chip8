@@ -255,7 +255,7 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0xB:{
-            if (cpu.quirks.jumpUsesVX) cpu.pc = cpu.V[X] + NN;
+            if (cpu.quirks.jumpUsesVX) cpu.pc = cpu.V[X] + NNN;
             else cpu.pc = cpu.V[0] + NNN;
             break;
         }
