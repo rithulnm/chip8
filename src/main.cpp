@@ -1,6 +1,9 @@
 #include "platform.hpp"
-#include "cpu.hpp"
+
+#include "machine.hpp"
 #include <iostream>
+#include <vector>
+#include <string>
 
 const char* getFaultMessage(CPUFault fault) {
     switch (fault) {
@@ -71,13 +74,12 @@ int main(int argc, char* argv[]){
     bool isPaused = false;
     int instructionsPerSecond = 600;
     bool resetRequested = false;
+    std::vector<InputEvent> inputQueue;
 
     Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 previousCounter = SDL_GetPerformanceCounter();
 
-    double timerAccumulator = 0.0;
-    double instructionAccumulator = 0.0;
-    double timerInterval = static_cast<double>(frequency) / 60.0;
+    double frameAccumulator = 0.0;
     double frameInterval = static_cast<double>(frequency) / 60.0;
 
     while(isRunning){
@@ -89,24 +91,20 @@ int main(int argc, char* argv[]){
         previousCounter = frameStart;
 
         bool wasPaused = isPaused;
-        isRunning = handleEvents(cpu.keys, cpu.keyPressed, instructionsPerSecond, isPaused, resetRequested);
+        isRunning = handleEvents(inputQueue, cpu.frameNumber, instructionsPerSecond, isPaused, resetRequested);
         if (wasPaused != isPaused) {
-            timerAccumulator = 0.0;
-            instructionAccumulator = 0.0;
+            frameAccumulator = 0.0;
 
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
         }
 
         if (resetRequested) {
-            timerAccumulator = 0.0;
-            instructionAccumulator = 0.0;
-
+            frameAccumulator = 0.0;
+            inputQueue.clear();
+            
             if (!resetCPU(cpu, filename)) {
                 isRunning = false;
-            }
-            else {
-                syncKeyboardState(cpu.keys);
             }
 
             isPaused = false;
@@ -114,44 +112,24 @@ int main(int argc, char* argv[]){
             continue;
         }
 
-        if (cpu.waitingForKey) handleKeyPress(cpu);
+        if (!isPaused && cpu.fault == CPUFault::None) {
+            frameAccumulator += static_cast<double>(elapsed);
 
-        if (cpu.fault == CPUFault::None && !cpu.waitingForKey && !isPaused) {
-            if (cpu.drawWaiting && !cpu.drawReady) {
-                instructionAccumulator = 0.0;
-            }
-            else {
-                instructionAccumulator += static_cast<double>(elapsed) * instructionsPerSecond;
+            while (frameAccumulator >= frameInterval && isRunning) {
+                runFrame(cpu, instructionsPerSecond / 60, inputQueue);
 
-                while (instructionAccumulator >= frequency && isRunning) {
-                    if (!executeInstruction(cpu)) {
-                        std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
-                        break;
-                    }
+                frameAccumulator -= frameInterval;
 
-                    instructionAccumulator -= frequency;
-
-                    if (cpu.waitingForKey || cpu.drawWaiting) break;
+                if (cpu.fault != CPUFault::None) {
+                    std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
+                    break;
                 }
             }
         }
         else {
-            instructionAccumulator = 0.0;
+            frameAccumulator = 0.0;
         }
 
-
-        if (cpu.fault == CPUFault::None && !isPaused) {
-            timerAccumulator += static_cast<double>(elapsed);
-
-            while (timerAccumulator >= timerInterval) {
-                tickTimers(cpu);
-                cpu.drawReady = true;
-                timerAccumulator -= timerInterval;
-            }
-        }
-        else {
-            timerAccumulator = 0.0;
-        }
         if (cpu.fault != CPUFault::None) {
             setSound(false);
             renderFault(renderer, getFaultMessage(cpu.fault));

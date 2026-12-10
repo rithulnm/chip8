@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
-#include "constants.hpp"
 #include <array>
-#include <random>
 #include <string>
+#include "constants.hpp"
+#include "xorshift.hpp"
 
 enum class CPUFault {
     None,
@@ -14,6 +14,7 @@ enum class CPUFault {
     MemoryOutOfRange,
     UnknownOpcode
 };
+
 
 struct Quirks {
     bool shiftUsesVY = false;
@@ -41,17 +42,20 @@ struct CPU {
     std::array<std::uint16_t, STACK_SIZE> stack {};
     uint8_t sp {0};
 
-    uint8_t delayTimer = 0;
-    uint8_t soundTimer = 0;
+    std::uint8_t delayTimer = 0;
+    std::uint8_t soundTimer = 0;
+    std::uint32_t cyclesInFrame = 0;
+    std::uint64_t frameNumber = 0;
+    
     std::array<bool, 16> keys{};
     std::array<bool, 16> keyPressed{};
     bool waitingForKey = false;
     bool keyLatched = false;
-    uint8_t latchedKey = 0;
-    uint8_t keyRegister = 0;
+    std::uint8_t latchedKey = 0;
+    std::uint8_t keyRegister = 0;
     
-    std::mt19937 gen {std::random_device{}()};
-    std::uniform_int_distribution<> distrib {0, 255};
+    std::uint32_t initialSeed {0};
+    Xorshift32 rng;
 
     bool drawReady = false;
     bool drawWaiting = false; 

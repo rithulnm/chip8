@@ -5,6 +5,7 @@
 #include <iostream>
 
 bool resetCPU(CPU& cpu, const char* filename) {
+    cpu.rng.reset(cpu.initialSeed);
     cpu.fault = CPUFault::None;
     cpu.V.fill(0);
     cpu.pc = PROGRAM_START;
@@ -22,6 +23,8 @@ bool resetCPU(CPU& cpu, const char* filename) {
 
     cpu.delayTimer = 0;
     cpu.soundTimer = 0;
+    cpu.cyclesInFrame = 0;
+    cpu.frameNumber = 0;
 
     cpu.keys.fill(false);
     cpu.keyPressed.fill(false);
@@ -261,7 +264,7 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0xC:{
-            cpu.V[X] = cpu.distrib(cpu.gen) & NN;
+            cpu.V[X] = cpu.rng.nextByte() & NN;
             break;
         }
             
@@ -432,7 +435,10 @@ void handleKeyPress(CPU& cpu){
     }
 }
 
-CPU::CPU() {
+CPU::CPU()
+    : initialSeed(Xorshift32::generateSeed()),
+      rng(initialSeed) {
+
     for (int i = 0; i < 80; i++) {
         memory[FONT_START + i] = FONT[i];
     }

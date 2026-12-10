@@ -1,7 +1,36 @@
 #include "platform.hpp"
+#include "input.hpp"
+
+#include <vector>
 #include <iostream>
 #include <cmath>
 #include <cstdint>
+
+int getKey(SDL_Keycode key) {
+    switch (key) {
+        case SDLK_1: return 0x1;
+        case SDLK_2: return 0x2;
+        case SDLK_3: return 0x3;
+        case SDLK_4: return 0xC;
+
+        case SDLK_q: return 0x4;
+        case SDLK_w: return 0x5;
+        case SDLK_e: return 0x6;
+        case SDLK_r: return 0xD;
+
+        case SDLK_a: return 0x7;
+        case SDLK_s: return 0x8;
+        case SDLK_d: return 0x9;
+        case SDLK_f: return 0xE;
+
+        case SDLK_z: return 0xA;
+        case SDLK_x: return 0x0;
+        case SDLK_c: return 0xB;
+        case SDLK_v: return 0xF;
+
+        default: return -1;
+    }
+}
 
 struct AudioData {
     bool playing = false;
@@ -126,207 +155,46 @@ void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]){
     SDL_RenderPresent(renderer);
 }
 
-void syncKeyboardState(std::array<bool, 16>& keys) {
-    SDL_PumpEvents();
-
-    const Uint8* state = SDL_GetKeyboardState(nullptr);
-
-    keys[0x1] = state[SDL_SCANCODE_1];
-    keys[0x2] = state[SDL_SCANCODE_2];
-    keys[0x3] = state[SDL_SCANCODE_3];
-    keys[0xC] = state[SDL_SCANCODE_4];
-
-    keys[0x4] = state[SDL_SCANCODE_Q];
-    keys[0x5] = state[SDL_SCANCODE_W];
-    keys[0x6] = state[SDL_SCANCODE_E];
-    keys[0xD] = state[SDL_SCANCODE_R];
-
-    keys[0x7] = state[SDL_SCANCODE_A];
-    keys[0x8] = state[SDL_SCANCODE_S];
-    keys[0x9] = state[SDL_SCANCODE_D];
-    keys[0xE] = state[SDL_SCANCODE_F];
-
-    keys[0xA] = state[SDL_SCANCODE_Z];
-    keys[0x0] = state[SDL_SCANCODE_X];
-    keys[0xB] = state[SDL_SCANCODE_C];
-    keys[0xF] = state[SDL_SCANCODE_V];
-}
-
-bool handleEvents(std::array<bool, 16>& keys, std::array<bool, 16>& keysPressed, int& instructionsPerSecond, bool& isPaused, bool& resetRequested) {
+bool handleEvents(std::vector<InputEvent>& inputQueue,std::uint64_t targetFrame, int& instructionsPerSecond, bool& isPaused, bool& resetRequested) {
     SDL_Event ev;
+    
 
     while (SDL_PollEvent(&ev) != 0) {
         if (ev.type == SDL_QUIT) {
             return false;
         }
-        else if (ev.type == SDL_KEYDOWN  && ev.key.repeat == 0) {
-            switch (ev.key.keysym.sym){
-                case SDLK_1:{
-                    keys[0x1] = true;
-                    keysPressed[0x1] = true;
+        else if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+            int key = getKey(ev.key.keysym.sym);
+
+            if (key != -1) {
+                inputQueue.push_back({targetFrame, static_cast<std::uint8_t>(key), true});
+            }
+
+            switch (ev.key.keysym.sym) {
+                case SDLK_p:
+                    isPaused = !isPaused;
                     break;
-                }
-                case SDLK_2:{
-                    keys[0x2] = true;
-                    keysPressed[0x2] = true;
+
+                case SDLK_BACKSPACE:
+                    resetRequested = true;
                     break;
-                }
-                case SDLK_3:{
-                    keys[0x3] = true;
-                    keysPressed[0x3] = true;
-                    break;
-                }
-                case SDLK_4:{
-                    keys[0xC] = true;
-                    keysPressed[0xC] = true;
-                    break;
-                }
-                case SDLK_q:{
-                    keys[0x4] = true;
-                    keysPressed[0x4] = true;
-                    break;
-                }
-                case SDLK_w:{
-                    keys[0x5] = true;
-                    keysPressed[0x5] = true;
-                    break;
-                }
-                case SDLK_e:{
-                    keys[0x6] = true;
-                    keysPressed[0x6] = true;
-                    break;
-                }
-                case SDLK_r:{
-                    keys[0xD] = true;
-                    keysPressed[0xD] = true;
-                    break;
-                }
-                case SDLK_a:{
-                    keys[0x7] = true;
-                    keysPressed[0x7] = true;
-                    break;
-                }
-                case SDLK_s:{
-                    keys[0x8] = true;
-                    keysPressed[0x8] = true;
-                    break;
-                }
-                case SDLK_d:{
-                    keys[0x9] = true;
-                    keysPressed[0x9] = true;
-                    break;
-                }
-                case SDLK_f:{
-                    keys[0xE] = true;
-                    keysPressed[0xE] = true;
-                    break;
-                }
-                case SDLK_z:{
-                    keys[0xA] = true;
-                    keysPressed[0xA] = true;
-                    break;
-                }
-                case SDLK_x:{
-                    keys[0x0] = true;
-                    keysPressed[0x0] = true;
-                    break;
-                }
-                case SDLK_c:{
-                    keys[0xB] = true;
-                    keysPressed[0xB] = true;
-                    break;
-                }
-                case SDLK_v:{
-                    keys[0xF] = true;
-                    keysPressed[0xF] = true;
-                    break;
-                }
-                case SDLK_EQUALS:{
-                    if (instructionsPerSecond < 6000)
-                        instructionsPerSecond += 60;
-                    break;
-                }
-                case SDLK_MINUS:{
+
+                case SDLK_MINUS:
                     if (instructionsPerSecond > 60)
                         instructionsPerSecond -= 60;
                     break;
-                }
-                case SDLK_p:{
-                    isPaused = !isPaused;
+
+                case SDLK_EQUALS:
+                    if (instructionsPerSecond < 6000)
+                        instructionsPerSecond += 60;
                     break;
-                }
-                case SDLK_BACKSPACE:{
-                    resetRequested = true;
-                    break;
-                }
             }
         }
         else if (ev.type == SDL_KEYUP) {
-            switch (ev.key.keysym.sym){
-                case SDLK_1:{
-                    keys[0x1] = false;
-                    break;
-                }
-                case SDLK_2:{
-                    keys[0x2] = false;
-                    break;
-                }
-                case SDLK_3:{
-                    keys[0x3] = false;
-                    break;
-                }
-                case SDLK_4:{
-                    keys[0xC] = false;
-                    break;
-                }
-                case SDLK_q:{
-                    keys[0x4] = false;
-                    break;
-                }
-                case SDLK_w:{
-                    keys[0x5] = false;
-                    break;
-                }
-                case SDLK_e:{
-                    keys[0x6] = false;
-                    break;
-                }
-                case SDLK_r:{
-                    keys[0xD] = false;
-                    break;
-                }
-                case SDLK_a:{
-                    keys[0x7] = false;
-                    break;
-                }
-                case SDLK_s:{
-                    keys[0x8] = false;
-                    break;
-                }
-                case SDLK_d:{
-                    keys[0x9] = false;
-                    break;
-                }
-                case SDLK_f:{
-                    keys[0xE] = false;
-                    break;
-                }
-                case SDLK_z:{
-                    keys[0xA] = false;
-                    break;
-                }
-                case SDLK_x:{
-                    keys[0x0] = false;
-                    break;
-                }
-                case SDLK_c:{
-                    keys[0xB] = false;
-                    break;
-                }
-                case SDLK_v:{
-                    keys[0xF] = false;
-                    break;
-                }
+            int key = getKey(ev.key.keysym.sym);
+
+            if (key != -1) {
+                inputQueue.push_back({targetFrame, static_cast<std::uint8_t>(key), false});
             }
         }
     }
@@ -401,8 +269,7 @@ const std::uint8_t* splashGlyph(char c) {
     }
 }
 
-void splashText(SDL_Renderer* renderer, const char* text,
-                int x, int y, int scale) {
+void splashText(SDL_Renderer* renderer, const char* text, int x, int y, int scale) {
 
     for (int i = 0; text[i] != '\0'; i++) {
         const std::uint8_t* glyph = splashGlyph(text[i]);
@@ -428,8 +295,7 @@ void splashText(SDL_Renderer* renderer, const char* text,
     }
 }
 
-void splashCenteredText(SDL_Renderer* renderer, const char* text,
-                        int y, int scale) {
+void splashCenteredText(SDL_Renderer* renderer, const char* text, int y, int scale) {
 
     int length = 0;
 

@@ -1028,6 +1028,37 @@ int main() {
         check("Other Registers Remain Unchanged", true, otherRegistersUnchanged);
     }
 
+    {
+        CPU cpu1;
+        CPU cpu2;
+
+        cpu1.rng.reset(12345);
+        cpu2.rng.reset(12345);
+
+        loadInstruction(cpu1, 0xCAFF);
+        loadInstruction(cpu2, 0xCAFF);
+
+        executeInstruction(cpu1);
+        executeInstruction(cpu2);
+
+        check("Same seed produces same CXNN result",
+            cpu1.V[0xA], cpu2.V[0xA]);
+    }
+
+    {
+        CPU cpu;
+        cpu.rng.reset(12345);
+
+        Xorshift32 expectedRng(12345);
+        std::uint8_t expected = expectedRng.nextByte() & 0x0F;
+
+        loadInstruction(cpu, 0xCA0F);
+        executeInstruction(cpu);
+
+        check("CXNN uses RNG nextByte with mask",
+            expected, cpu.V[0xA]);
+    }
+
     std::cout << "------------------------------------------------------------------------------------------------\n";
 
 
