@@ -12,7 +12,7 @@ The main goals are:
 - Set breakpoints.
 - Move backward and forward through execution history.
 - Restore previous machine states.
-- Replay execution deterministically.
+- Replay recorded execution deterministically.
 - Save and reproduce execution sessions.
 
 The main technical focus is deterministic execution and reverse execution, not just a debugging interface.
@@ -24,7 +24,8 @@ The main technical focus is deterministic execution and reverse execution, not j
 - Keep the existing CPU implementation largely independent of the debugger.
 - Keep CPU execution separate from SDL and the debugging interface.
 - Make execution deterministic so the same initial state and inputs produce the same results.
-- Record input and timing changes as part of execution history.
+- Preserve input state as part of execution history.
+- Capture state changes caused by instructions and frame boundaries.
 - Prefer storing state differences over complete snapshots after every instruction.
 - Introduce full snapshots only if history navigation becomes too slow.
 - Keep the architecture simple enough to understand and maintain.
@@ -50,6 +51,14 @@ Random instructions must also be reproducible.
 - The RNG state is included in machine-state hashing and serialization.
 - Restoring the RNG state allows subsequent random instructions to reproduce the same sequence.
 
+### Deterministic history
+
+The history system records state changes and input information so that previously recorded execution can be restored.
+
+Forward navigation through existing history does not execute the CPU instruction again. Instead, it reapplies the changes stored in the corresponding `StepRecord`.
+
+This distinction ensures that replaying an existing history record restores the exact previously recorded state.
+
 ---
 
 ## 4. Execution model
@@ -63,6 +72,9 @@ Execution is divided into instruction steps and frame boundaries.
 - Checks whether the frame has reached its instruction budget.
 - Processes a boundary when necessary.
 - Returns whether a boundary was reached.
+- Reports whether an instruction was actually executed through the optional `instructionExecuted` parameter.
+
+A call to `step()` does not necessarily execute an instruction. It may process a frame boundary instead.
 
 ### `boundary()`
 
@@ -87,6 +99,14 @@ Execution can be blocked by:
 - Waiting for a keypress.
 - Waiting for a display update.
 
+The current blocked-state check is based on:
+
+```cpp
+cpu.fault != CPUFault::None ||
+cpu.waitingForKey ||
+(cpu.drawWaiting && !cpu.drawReady)
+```
+
 Blocked execution is handled separately from normal instruction retirement.
 
 ---
@@ -97,8 +117,8 @@ Input is represented using the `inputSample` structure.
 
 It contains:
 
-- `held`: bitmask representing currently held keys.
-- `pressed`: bitmask representing new keypress events.
+- `held`: a 16-bit bitmask representing currently held keys.
+- `pressed`: a 16-bit bitmask representing new keypress events.
 
 Each bit represents one of the 16 CHIP-8 keys.
 
@@ -111,6 +131,15 @@ This distinction is important for reproducing input during replay.
 
 The boundary processes the input sample and consumes its pressed events.
 
+### Input history
+
+Each `StepRecord` stores:
+
+- `inputBefore`: the input sample before execution.
+- `inputAfter`: the input sample after execution.
+
+This allows backward and forward navigation to restore both the machine state and the external input sample.
+
 ---
 
 ## 6. Machine-state representation
@@ -119,26 +148,25 @@ The debugger needs to capture all information required to restore execution exac
 
 The serialized execution state currently includes:
 
-| Component | Representation |
-|---|---|
-| V registers | 16 bytes |
-| Stack | 16 × 16-bit values |
-| I | 16-bit |
-| PC | 16-bit |
-| SP | 8-bit |
-| Delay timer | 8-bit |
-| Sound timer | 8-bit |
-| Held keys | 16 boolean values |
-| Pressed keys | 16 boolean values |
-| Key-wait state | 4 bytes |
-| Display-wait state | 2 bytes |
-| CPU fault | 1 byte |
-| Cycles in frame | 32-bit |
-| RNG state | 32-bit |
-| Display | 64 × 32 bytes |
-| Memory | 4096 bytes |
-
-Total serialized size: **6246 bytes**.
+| Component | Representation | Size |
+|---|---|---:|
+| V registers | 16 bytes | 16 bytes |
+| Stack | 16 × 16-bit values | 32 bytes |
+| I | 16-bit | 2 bytes |
+| PC | 16-bit | 2 bytes |
+| SP | 8-bit | 1 byte |
+| Delay timer | 8-bit | 1 byte |
+| Sound timer | 8-bit | 1 byte |
+| Held keys | 16 boolean values | 16 bytes |
+| Pressed keys | 16 boolean values | 16 bytes |
+| Key-wait state | 4 bytes | 4 bytes |
+| Display-wait state | 2 bytes | 2 bytes |
+| CPU fault | 1 byte | 1 byte |
+| Cycles in frame | 32-bit | 4 bytes |
+| RNG state | 32-bit | 4 bytes |
+| Display | 64 × 32 bytes | 2048 bytes |
+| Memory | 4096 bytes | 4096 bytes |
+| **Total** | | **6246 bytes** |
 
 ### Configuration versus execution state
 
@@ -154,16 +182,25 @@ A restored state assumes the same relevant configuration is still active.
 
 `hashState()` calculates a 64-bit hash representing the current machine execution state.
 
-The implementation uses the FNV-1a hashing approach.
+The implementation uses the FNV-1a hashing algorithm.
 
 ### Purpose
 
 - Detect whether two machine states differ.
 - Verify that serialization and restoration work correctly.
-- Help test deterministic execution.
-- Later, help validate replay and history navigation.
+- Test deterministic execution.
+- Validate reverse and forward history navigation.
 
 The hash includes the same execution-state fields as serialization.
+
+### Hash implementation
+
+The FNV-1a implementation uses:
+
+- Offset basis: `14695981039346656037`
+- Prime: `0x100000001b3`
+
+Values are added to the hash byte by byte.
 
 A hash is a fingerprint, not a replacement for the actual machine state. Hash collisions are theoretically possible.
 
@@ -205,114 +242,482 @@ Changing the serialized layout requires updating both functions and the expected
 
 ---
 
-## 9. Execution history: planned architecture
+## 9. Execution history
 
-The debugger will record changes caused by execution.
+The debugger records changes caused by execution.
 
-Instead of storing a complete 6246-byte state after every instruction, the initial approach is diff-based recording.
+Instead of storing a complete 6246-byte state after every execution step, the implementation uses diff-based recording.
 
-### Planned `StepRecord`
+### `byteChange`
 
-A record will represent the changes associated with an execution step.
+A `byteChange` represents one changed byte in the serialized machine state.
 
-The intended process:
+```cpp
+struct byteChange {
+    std::uint16_t index = 0;
+    std::uint8_t before = 0;
+    std::uint8_t after = 0;
+};
+```
 
-1. Capture the machine state before execution.
-2. Execute one instruction.
-3. Capture the machine state after execution.
-4. Compare the two states.
-5. Store only the bytes that changed.
+It stores:
 
-The record must eventually contain enough information to reverse and reapply the changes.
+- `index`: the position of the changed byte.
+- `before`: the byte's value before execution.
+- `after`: the byte's value after execution.
 
-### Forward execution
+Storing both values allows the same change to be applied in either direction.
 
-Apply the recorded after-values.
+### `StepRecord`
 
-### Reverse execution
+A `StepRecord` represents the state changes associated with one call to the execution system.
 
-Apply the recorded before-values.
+```cpp
+struct StepRecord {
+    std::vector<byteChange> changes;
+    bool instructionExecuted = false;
 
-### History management
+    inputSample inputBefore;
+    inputSample inputAfter;
+};
+```
 
-- Maintain a bounded execution history.
-- Allow backward and forward navigation.
-- Preserve the information required to restore execution.
-- Consider periodic snapshots only if they become necessary for performance.
+It stores:
 
-This section describes the planned architecture, not a completed implementation.
+- All changed bytes.
+- Whether an instruction was executed.
+- The input sample before execution.
+- The input sample after execution.
+
+A record may represent an instruction step or a boundary-only step.
+
+### `compareStates()`
+
+Compares two serialized machine states.
+
+The function:
+
+1. Receives the state before execution.
+2. Receives the state after execution.
+3. Compares their bytes.
+4. Creates a `byteChange` for every differing byte.
+5. Returns the resulting `StepRecord`.
+
+Unchanged bytes are not stored.
+
+### `recordStep()`
+
+Records a new execution step.
+
+The process is:
+
+1. Save the input sample before execution.
+2. Capture the machine state using `saveState()`.
+3. Execute through `step()`.
+4. Capture the machine state again.
+5. Compare the before and after states.
+6. Store the instruction-execution result.
+7. Store the input samples before and after execution.
+8. Append the resulting record to history when there is an execution, input or state change.
+
+If no instruction executes and nothing changes, an unnecessary empty record is not added.
+
+The function returns whether a frame boundary was reached.
 
 ---
 
-## 10. Deterministic replay: planned
+## 10. History management
 
-Replay should reproduce a recorded execution session.
+History is represented by the `History` structure.
+
+```cpp
+constexpr std::size_t HISTORY_LIMIT = 10000;
+
+struct History {
+    std::vector<StepRecord> records;
+    std::size_t cursor = 0;
+};
+```
+
+### History cursor
+
+The cursor represents the number of records currently applied.
+
+For example:
+
+```text
+records.size() = 100
+cursor         = 100
+```
+
+The machine is at the live history head.
+
+After stepping backward:
+
+```text
+records.size() = 100
+cursor         = 99
+```
+
+One record is available to replay.
+
+The cursor therefore identifies the next record to replay.
+
+### `stepBack()`
+
+Moves backward by one recorded execution step.
+
+The process:
+
+1. Checks whether a previous record exists.
+2. Gets the record immediately before the cursor.
+3. Applies each changed byte's `before` value.
+4. Restores `inputBefore`.
+5. Decrements the cursor.
+
+This restores the previous machine state without executing the CPU instruction again.
+
+### `stepForward()`
+
+Moves forward through an existing history record.
+
+The process:
+
+1. Checks whether a future record exists.
+2. Gets the record at the current cursor.
+3. Applies each changed byte's `after` value.
+4. Restores `inputAfter`.
+5. Increments the cursor.
+
+This reproduces the exact previously recorded machine state.
+
+### Branching
+
+Recording new execution from an earlier history position must discard the old future.
+
+For example:
+
+```text
+Original history:
+
+A -> B -> C -> D -> E
+
+Rewind to:
+
+A -> B -> C
+
+Record new execution:
+
+A -> B -> C -> X
+```
+
+`recordStep()` handles this by erasing records from the current cursor to the end before appending the new record.
+
+This prevents two conflicting futures from existing in the same linear history.
+
+The current keyboard forward-step control replays existing future records first. It does not force a branch.
+
+### Bounded history
+
+The history is limited to 10,000 records.
+
+When a new record causes the limit to be exceeded:
+
+1. The oldest record is removed.
+2. The history cursor is decremented.
+3. The remaining records retain their relative order.
+
+At the live head, the history stays at 10,000 records while older history is continuously discarded.
+
+This creates a sliding window of recent execution history.
+
+---
+
+## 11. Deterministic replay and history navigation
+
+There are two related but different concepts.
+
+### Recorded history replay
+
+This is implemented.
+
+- Previously recorded changes are stored in `StepRecord`.
+- `stepBack()` applies previous values.
+- `stepForward()` applies subsequent values.
+- Input samples are restored alongside machine state.
+- Forward navigation does not execute the CPU instructions again.
+
+This allows exact navigation through already recorded execution.
+
+### Full execution-session replay
+
+This is not yet implemented.
+
+A replay system should eventually reproduce an entire execution session from its initial conditions.
 
 It will require:
 
 - Initial machine state.
 - Initial RNG state.
 - Recorded input samples.
-- Recorded boundary and timing events.
-- A consistent execution order.
+- Consistent execution and boundary ordering.
+- A defined replay file format.
 
-The replay system should be able to reproduce the same machine state from the same initial conditions and recorded events.
+The history system provides a foundation for this, but saving and loading replay files remains future work.
 
-Replay file format and implementation are not yet finalised.
+### Timing considerations
 
----
+State-affecting frame-boundary changes, such as timer updates and frame counters, are included in the machine-state differences.
 
-## 11. Current implementation status
-
-### Implemented
-
-- `inputSample` with held and pressed bitmasks.
-- `boundary()`.
-- `step()`.
-- `runFrame()`.
-- Blocked execution handling.
-- Machine-state hashing.
-- Machine-state serialization.
-- Machine-state restoration.
-- Little-endian byte encoding.
-- Invalid serialized-size rejection.
-- Tests for hashing and save/load.
-
-### Not yet implemented
-
-- Diff-based `StepRecord`.
-- Execution-history storage.
-- Reverse stepping.
-- Forward history navigation.
-- Bounded history.
-- Breakpoints and disassembly.
-- SDL debugging interface.
-- Replay file saving and loading.
+The runtime's wall-clock scheduling and frame pacing are separate from the recorded state. A future replay-file implementation will need to define how timing and boundary events are reproduced.
 
 ---
 
-## 12. Important implementation rules
+## 12. Disassembler
+
+The debugger includes a CHIP-8 disassembler.
+
+### Implementation
+
+- Added `disassembler.hpp` and `disassembler.cpp`.
+- Implemented `disassemble()` to convert CHIP-8 opcodes into readable instruction strings.
+- Added uppercase hexadecimal formatting and zero-padded opcode values.
+- Added register formatting from `V0` through `VF`.
+- Added invalid-opcode formatting.
+- Included compatibility-quirk annotations where instruction behaviour depends on the selected preset.
+
+### Examples of annotations
+
+- Display drawing behaviour: `[WAIT]`, `[wrap]` or `[clip]`.
+- Logic instructions: `[VF=0]`.
+- Jump behaviour: `JP V0` or `JP VX`.
+- Load/store behaviour: `[I+=N]`.
+
+### Testing
+
+All 323 disassembler tests passed.
+
+---
+
+## 13. Runtime integration
+
+The execution-history system is integrated into the emulator's main runtime loop.
+
+### Normal execution
+
+- The main loop uses a frame accumulator to maintain 60 Hz frame pacing.
+- During normal execution, it repeatedly calls `recordStep()` until a frame boundary is reached.
+- Each recorded execution step becomes part of the history.
+- The history cursor advances as new records are created.
+
+### Manual stepping
+
+Two request flags communicate manual stepping events from the platform layer to `main.cpp`:
+
+- `stepBackRequested`
+- `stepForwardRequested`
+
+Manual stepping pauses normal execution.
+
+When stepping forward:
+
+- If the cursor is behind the live history head, `stepForward()` replays the existing record.
+- If the cursor is at the live history head, `recordStep()` executes and records a new step.
+
+After manual navigation, the frame accumulator is reset to prevent unwanted automatic execution immediately afterward.
+
+### Current keyboard controls
+
+| Key | Action |
+|---|---|
+| `P` | Pause / Resume |
+| `[` | Step backward |
+| `]` | Step forward |
+| `Backspace` | Reset the emulator |
+| `-` / `=` | Decrease / Increase execution speed |
+
+### Debug output
+
+The current runtime can print:
+
+- Current program counter.
+- Current opcode.
+- Disassembled instruction.
+- Machine-state hash.
+- History cursor and record count.
+
+This is currently console-based debugging output. The graphical debugger interface is still under development.
+
+---
+
+## 14. Testing and validation
+
+### Automated tests
+
+The machine-state and history tests cover:
+
+- Identical machine states.
+- Register changes.
+- Multi-byte state changes.
+- RNG-state changes.
+- Save/load restoration.
+- Invalid serialized-state sizes.
+- Backward and forward history navigation.
+- History branching.
+- Input restoration.
+- History-limit enforcement.
+- Replay after oldest-record eviction.
+- Continued execution after eviction.
+- Branching after eviction.
+
+All 18 hash and history tests passed.
+
+All 323 disassembler tests passed.
+
+### Manual history test ROM
+
+A dedicated deterministic test ROM is available at:
+
+```text
+roms/history_test.ch8
+```
+
+The ROM is 36 bytes long.
+
+It exercises:
+
+- Register updates.
+- Conditional skips.
+- Jumps.
+- Memory writes.
+
+It does not depend on keyboard input, random instructions, sound, drawing or gameplay events.
+
+Example launch command:
+
+```powershell
+./build/chip8 roms/history_test.ch8 --preset chip48 --seed 1
+```
+
+### Manual validation
+
+The test ROM was used to validate the history system during actual emulator execution.
+
+The following were verified:
+
+1. Run the ROM and build execution history.
+2. Step backward through multiple records.
+3. Record the resulting state hashes.
+4. Step forward through the same records.
+5. Confirm that the corresponding hashes match exactly.
+6. Continue execution from the live history head.
+7. Rewind and replay existing future records.
+8. Unpause and verify that normal execution continues.
+
+The backward and forward state hashes matched, demonstrating that recorded states were restored correctly.
+
+---
+
+## 15. Important implementation rules
 
 - Do not put SDL dependencies into CPU or machine-state logic.
 - Keep execution state separate from compatibility configuration.
 - Include every execution-relevant field in both hashing and serialization.
 - Keep serialization and deserialization field order identical.
 - Preserve RNG state when restoring execution.
-- Record input and boundary events so replay can reproduce them.
-- Test restoration by comparing hashes before and after a save/load round trip.
+- Store both before-values and after-values for changed bytes.
+- Restore input samples when navigating history.
+- Preserve future history when simply stepping backward.
+- Discard future history when recording new execution from an earlier position.
+- Adjust the cursor when evicting the oldest history record.
+- Test restoration by comparing hashes before and after navigation.
 - Avoid adding snapshots or abstractions before there is a demonstrated need.
 
 ---
 
-## 13. Next development stage
+## 16. Current implementation status
 
-**Execution-history recording**
+### Implemented
 
-1. Design the `StepRecord` structure.
-2. Decide how changed bytes are represented.
-3. Capture before and after state.
-4. Generate a diff.
-5. Store the record.
-6. Test that the recorded changes can be reversed and reapplied.
+**Execution**
+- `inputSample` with held and pressed bitmasks.
+- `boundary()`.
+- `step()`.
+- `runFrame()`.
+- Blocked execution handling.
 
-The next major milestone is reliable backward and forward execution through recorded history.
+**Machine-state management**
+- Machine-state hashing.
+- Machine-state serialization.
+- Machine-state restoration.
+- Little-endian byte encoding.
+- Invalid serialized-size rejection.
+- Deterministic RNG-state preservation.
+
+**Execution history**
+- `byteChange`.
+- `StepRecord`.
+- `compareStates()`.
+- `recordStep()`.
+- `History` and cursor management.
+- Reverse stepping.
+- Forward history replay.
+- Input-state restoration.
+- Future-history truncation when recording from an earlier position.
+- Bounded history with oldest-record eviction.
+
+**Debugging support**
+- CHIP-8 disassembler.
+- Compatibility-quirk annotations.
+- Manual backward and forward stepping.
+- Pause and resume integration.
+- Console-based PC, opcode, disassembly and hash output.
+- Deterministic history test ROM.
+
+### Not yet implemented
+
+- Graphical SDL debugger interface.
+- Register and memory inspector.
+- Visible execution-history timeline.
+- Breakpoints.
+- Dedicated branch/force-new-timeline control.
+- Replay file saving and loading.
+- Full execution-session replay.
+
+---
+
+## 17. Next development stage
+
+**SDL debugger interface**
+
+The execution-history backend is implemented and manually validated. The next stage is to expose its functionality through the emulator window.
+
+Planned interface components:
+
+1. Current program counter and opcode.
+2. Disassembled current instruction.
+3. V0–VF register display.
+4. I, PC, SP and timer inspection.
+5. Memory inspection.
+6. Pause, resume, step backward and step forward controls.
+7. Visible history position.
+
+The existing CHIP-8 display should remain intact. The debugging interface will be added alongside it rather than replacing or shrinking the game display.
+
+---
+
+## Project status
+
+**PELIT CHIP-8 v1.0**
+- Complete.
+- Core emulator, compatibility behaviour, runtime controls, audio, graphics, fault handling and game testing are finished.
+
+**PELIT Debugger**
+- Execution foundation completed.
+- Machine-state hashing and serialization completed.
+- Diff-based execution history implemented.
+- Reverse stepping and forward history replay implemented and tested.
+- Bounded history implemented.
+- Disassembler implemented and tested.
+- Runtime stepping controls integrated.
+- SDL debugger interface is the next major development stage.
