@@ -71,6 +71,7 @@ int main(int argc, char* argv[]) {
 
     CPU cpu;
     History history;
+    Breakpoints breakpoints;
 
     if (!setQuirks(cpu, preset)) {
         std::cout << "Unknown preset\n";
@@ -94,6 +95,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    addBreakpoint(breakpoints, 0x220); ///noticeiceineincocjre
+
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
 
@@ -114,6 +117,10 @@ int main(int argc, char* argv[]) {
     bool stepBackRequested = false;
     bool stepForwardRequested = false;
     bool historyRequested = false;
+
+    bool breakpointHit = false;
+    bool skipBreakpointOnce = false;
+    std::uint16_t breakpointAddress = 0;
     inputSample inputSample;
 
     Uint64 frequency = SDL_GetPerformanceFrequency();
@@ -147,6 +154,14 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
+
+            if (wasPaused && !isPaused && breakpointHit) {
+                if (cpu.pc == breakpointAddress) {
+                    skipBreakpointOnce = true;
+                }
+
+                breakpointHit = false;
+            }
         }
 
         if (stepBackRequested) {
@@ -155,6 +170,10 @@ int main(int argc, char* argv[]) {
             dump("B");
             stepBackRequested = false;
             historyRequested = true;
+
+            breakpointHit = false;
+            skipBreakpointOnce = false;
+            breakpointAddress = 0;
         }
 
         if (stepForwardRequested) {
@@ -170,13 +189,20 @@ int main(int argc, char* argv[]) {
             dump("F");
             stepForwardRequested = false;
             historyRequested = true;
+
+            breakpointHit = false;
+            skipBreakpointOnce = false;
+            breakpointAddress = 0;
         }
 
         if (resetRequested) {
             frameAccumulator = 0.0;
             inputSample.clearPressed();
+
             history.records.clear();
             history.cursor = 0;
+            breakpointAddress = 0;
+
             resetCPU(cpu, filename);
             isPaused = false;
             resetRequested = false;
@@ -193,12 +219,34 @@ int main(int argc, char* argv[]) {
             frameAccumulator += static_cast<double>(elapsed);
 
             int framesThisTick = 0;
-            while (frameAccumulator >= frameInterval && framesThisTick < maxFramesPerTick && isRunning) {
+            while (frameAccumulator >= frameInterval && framesThisTick < maxFramesPerTick && isRunning && !isPaused) {
                 std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
 
                 bool reachedBoundary = false;
-                while (!reachedBoundary && cpu.fault == CPUFault::None && isRunning) {
-                    reachedBoundary = recordStep(cpu, K, inputSample, history);
+                while (!reachedBoundary && cpu.fault == CPUFault::None && isRunning && !isPaused) {
+                    if (skipBreakpointOnce && cpu.pc != breakpointAddress) {
+                        skipBreakpointOnce = false;
+                    }
+                    if (hasBreakpoint(breakpoints, cpu.pc)){
+                        bool resumeFromBP = skipBreakpointOnce && cpu.pc == breakpointAddress;
+                        if (!resumeFromBP) {
+                            isPaused = true;
+                            breakpointHit = true;
+                            breakpointAddress = cpu.pc;
+
+                            std::cout << "Breakpoint hit at 0x" << std::hex << cpu.pc << std::dec << '\n';
+
+                            dump("BREAK");
+                            break;
+                        }
+                    }
+                    bool instructionExecuted = false;
+
+                    reachedBoundary = recordStep(cpu, K, inputSample, history, &instructionExecuted);
+
+                    if (skipBreakpointOnce && instructionExecuted) {
+                        skipBreakpointOnce = false;
+                    }
                 }
 
                 frameAccumulator -= frameInterval;

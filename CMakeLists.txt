@@ -34,3 +34,10 @@ add_executable(disassembler_tests
                 src/disassembler.cpp)
 target_include_directories(disassembler_tests PRIVATE src)
 target_compile_options(disassembler_tests PRIVATE -Wall -Wextra)
+
+add_executable(breakpoint_tests
+                tests/test_breakpoint.cpp
+                src/machine.cpp
+                src/cpu.cpp)
+target_include_directories(breakpoint_tests PRIVATE src)
+target_compile_options(breakpoint_tests PRIVATE -Wall -Wextra)

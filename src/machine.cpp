@@ -216,14 +216,16 @@ StepRecord compareStates(const mState& before, const mState& after) {
     return record;
 }
 
-bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history) {
+bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history, bool* instructionExecutedOut) {
 
     inputSample inputBefore = sample;
     mState before = saveState(cpu);
 
     bool instructionExecuted = false;
     bool reachedBoundary = step(cpu, K, sample, &instructionExecuted);
-
+    if (instructionExecutedOut) {
+        *instructionExecutedOut = instructionExecuted;
+    }
     mState after = saveState(cpu);
 
     StepRecord record = compareStates(before, after);
@@ -285,6 +287,7 @@ bool stepForward(CPU& cpu, inputSample& sample, History& history) {
     sample = record.inputAfter;
 
     history.cursor++;
+    
     return true;
 }
 
@@ -333,6 +336,27 @@ bool step(CPU& cpu, std::uint32_t K, inputSample& sample, bool* instructionExecu
 }
 
 void runFrame(CPU& cpu, std::uint32_t K, inputSample& sample) {
-    while (!step(cpu, K, sample)) {
+    while (!step(cpu, K, sample)){}
+}
+
+void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
+    if (!hasBreakpoint(breakpoints, address)) breakpoints.addresses.push_back(address);
+}
+
+void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::size_t i = 0; i < breakpoints.addresses.size(); i++) {
+        if (breakpoints.addresses[i] == address) {
+            breakpoints.addresses.erase(breakpoints.addresses.begin() + i);
+            return;
+        }
     }
+}
+
+bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::uint16_t breakpoint : breakpoints.addresses) {
+        if (breakpoint == address) {
+            return true;
+        }
+    }
+    return false;
 }

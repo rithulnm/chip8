@@ -15,6 +15,10 @@ struct byteChange {
     std::uint8_t after = 0;
 };
 
+struct Breakpoints{
+    std::vector<std::uint16_t> addresses;
+};
+
 struct StepRecord {
     std::vector<byteChange> changes;
     bool instructionExecuted = false;
@@ -37,6 +41,10 @@ mState saveState(const CPU& cpu);
 bool loadState(CPU& cpu, const mState& state);
 StepRecord compareStates(const mState& before, const mState& after);
 
-bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history);
+bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history, bool* instructionExecuted = nullptr);
 bool stepBack(CPU& cpu, inputSample& sample, History& history);
 bool stepForward(CPU& cpu, inputSample& sample, History& history);
+
+void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
+void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
+bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address);
