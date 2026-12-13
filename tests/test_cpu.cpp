@@ -25,7 +25,6 @@ static void loadInstruction(CPU& cpu, std::uint16_t opcode) {
     cpu.memory[PROGRAM_START] = opcode >> 8;
     cpu.memory[PROGRAM_START + 1] = opcode & 0xFF;
     cpu.pc = PROGRAM_START;
-    cpu.romEnd = PROGRAM_START + 2;
 }
 
 int main() {
@@ -171,7 +170,6 @@ int main() {
         cpu.memory[0x201] = 0x45;
         cpu.memory[0x345] = 0x00;
         cpu.memory[0x346] = 0xEE;
-        cpu.romEnd = 0x347;
         cpu.pc = 0x200;
 
         executeInstruction(cpu);
@@ -213,7 +211,6 @@ int main() {
         cpu.memory[0x367] = 0x00;
         cpu.memory[0x368] = 0xEE;
         
-        cpu.romEnd = 0x369;
         cpu.pc = 0x200;
 
         executeInstruction(cpu);

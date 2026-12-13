@@ -24,7 +24,6 @@ bool resetCPU(CPU& cpu, const char* filename) {
     cpu.delayTimer = 0;
     cpu.soundTimer = 0;
     cpu.cyclesInFrame = 0;
-    cpu.frameNumber = 0;
 
     cpu.keys.fill(false);
     cpu.keyPressed.fill(false);
@@ -39,7 +38,6 @@ bool resetCPU(CPU& cpu, const char* filename) {
         cpu.memory[FONT_START + i] = FONT[i];
     }
 
-    cpu.romEnd = PROGRAM_START;
     return loadROM(cpu, filename);
 }
 
@@ -66,7 +64,6 @@ bool loadROM(CPU& cpu, const char* filename){
         return false;
     }
 
-    cpu.romEnd = PROGRAM_START + bytesRead;
     std::cout << "ROM loaded: " << bytesRead << " bytes\n";
 
     
@@ -157,6 +154,16 @@ bool executeInstruction(CPU& cpu){
             break;
         }
 
+        case 0x6:{
+            cpu.V[X] = NN;
+            break;
+        }
+
+        case 0x7:{
+            cpu.V[X] += NN;
+            break;
+        }
+
         case 0x8:{
             switch (N){
                 case 0:{
@@ -239,16 +246,6 @@ bool executeInstruction(CPU& cpu){
                 return false;
             }
             if (cpu.V[X] != cpu.V[Y]) cpu.pc +=2;
-            break;
-        }
-
-        case 0x6:{
-            cpu.V[X] = NN;
-            break;
-        }
-
-        case 0x7:{
-            cpu.V[X] += NN;
             break;
         }
 

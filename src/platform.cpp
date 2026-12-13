@@ -155,7 +155,7 @@ void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]){
     SDL_RenderPresent(renderer);
 }
 
-bool handleEvents(std::vector<InputEvent>& inputQueue,std::uint64_t targetFrame, int& instructionsPerSecond, bool& isPaused, bool& resetRequested) {
+bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested){
     SDL_Event ev;
     
 
@@ -167,7 +167,9 @@ bool handleEvents(std::vector<InputEvent>& inputQueue,std::uint64_t targetFrame,
             int key = getKey(ev.key.keysym.sym);
 
             if (key != -1) {
-                inputQueue.push_back({targetFrame, static_cast<std::uint8_t>(key), true});
+                std::uint16_t mask = static_cast<std::uint16_t>(1u << key);
+                sample.held |= mask;
+                sample.pressed |= mask;
             }
 
             switch (ev.key.keysym.sym) {
@@ -188,13 +190,22 @@ bool handleEvents(std::vector<InputEvent>& inputQueue,std::uint64_t targetFrame,
                     if (instructionsPerSecond < 6000)
                         instructionsPerSecond += 60;
                     break;
+                
+                case SDLK_LEFTBRACKET:
+                    stepBackRequested = true;
+                    break;
+
+                case SDLK_RIGHTBRACKET:
+                    stepForwardRequested = true;
+                    break;
             }
         }
         else if (ev.type == SDL_KEYUP) {
             int key = getKey(ev.key.keysym.sym);
 
             if (key != -1) {
-                inputQueue.push_back({targetFrame, static_cast<std::uint8_t>(key), false});
+                std::uint16_t mask = static_cast<std::uint16_t>(1u << key);
+                sample.held &= static_cast<std::uint16_t>(~mask);
             }
         }
     }

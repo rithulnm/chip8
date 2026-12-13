@@ -26,7 +26,6 @@ struct Quirks {
 };
 
 struct CPU {
-
     CPU();
     Quirks quirks;
     CPUFault fault = CPUFault::None;
@@ -37,7 +36,6 @@ struct CPU {
 
     std::uint16_t pc = PROGRAM_START;
     std::uint16_t I = 0;
-    std::uint16_t romEnd = PROGRAM_START;
 
     std::array<std::uint16_t, STACK_SIZE> stack {};
     uint8_t sp {0};
@@ -45,7 +43,6 @@ struct CPU {
     std::uint8_t delayTimer = 0;
     std::uint8_t soundTimer = 0;
     std::uint32_t cyclesInFrame = 0;
-    std::uint64_t frameNumber = 0;
     
     std::array<bool, 16> keys{};
     std::array<bool, 16> keyPressed{};

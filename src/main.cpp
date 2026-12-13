@@ -1,8 +1,10 @@
 #include "platform.hpp"
-
+#include "disassembler.hpp"
 #include "machine.hpp"
+#include <cstdint>
+#include <cstdlib>
+#include <iomanip>
 #include <iostream>
-#include <vector>
 #include <string>
 
 const char* getFaultMessage(CPUFault fault) {
@@ -27,32 +29,66 @@ const char* getFaultMessage(CPUFault fault) {
     }
 }
 
-int main(int argc, char* argv[]){
-    CPU cpu;
-
-    if (argc != 2 && argc != 4) {
-        std::cout << "Usage: ./build/chip8 <rom_path> [--preset <name>]\n";
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
+        std::cout << "Usage: ./build/chip8 <rom_path> [--preset <name>] [--seed <N>]\n";
         return 1;
     }
 
     const char* filename = argv[1];
     const char* preset = "chip48";
+    bool hasCustomSeed = false;
+    std::uint32_t customSeed = 0;
 
-    if (argc == 4) {
-        if (std::string(argv[2]) != "--preset") {
-            std::cout << "Invalid option\n";
+    for (int i = 2; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--preset") {
+            if (i + 1 >= argc) {
+                std::cout << "Missing value for --preset\n";
+                return 1;
+            }
+            preset = argv[++i];
+        }
+        else if (arg == "--seed") {
+            if (i + 1 >= argc) {
+                std::cout << "Missing value for --seed\n";
+                return 1;
+            }
+            char* endPtr = nullptr;
+            unsigned long parsed = std::strtoul(argv[++i], &endPtr, 0);
+            if (*argv[i] == '\0' || *endPtr != '\0') {
+                std::cout << "Invalid seed value\n";
+                return 1;
+            }
+            customSeed = static_cast<std::uint32_t>(parsed);
+            hasCustomSeed = true;
+        }
+        else {
+            std::cout << "Invalid option: " << arg << '\n';
             return 1;
         }
-
-        preset = argv[3];
     }
+
+    CPU cpu;
+    History history;
 
     if (!setQuirks(cpu, preset)) {
         std::cout << "Unknown preset\n";
         return 1;
     }
 
+    if (hasCustomSeed) {
+        cpu.initialSeed = (customSeed == 0) ? 1u : customSeed;
+        cpu.rng.reset(cpu.initialSeed);
+    }
+    else if (cpu.initialSeed == 0) {
+        cpu.initialSeed = 1u;
+        cpu.rng.reset(cpu.initialSeed);
+    }
+
     std::cout << "Preset: " << preset << '\n';
+    std::cout << "Seed: 0x" << std::hex << std::setw(8) << std::setfill('0')
+              << cpu.initialSeed << std::dec << std::setfill(' ') << '\n';
 
     if (!loadROM(cpu, filename)) {
         return 1;
@@ -73,52 +109,100 @@ int main(int argc, char* argv[]){
     bool isRunning = true;
     bool isPaused = false;
     int instructionsPerSecond = 600;
+
     bool resetRequested = false;
-    std::vector<InputEvent> inputQueue;
+    bool stepBackRequested = false;
+    bool stepForwardRequested = false;
+    bool historyRequested = false;
+    inputSample inputSample;
 
     Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 previousCounter = SDL_GetPerformanceCounter();
 
     double frameAccumulator = 0.0;
     double frameInterval = static_cast<double>(frequency) / 60.0;
+    constexpr int maxFramesPerTick = 6;
 
-    while(isRunning){
+    auto dump = [&](const char* tag) {
+        std::uint16_t op = (cpu.memory[cpu.pc] << 8) | cpu.memory[cpu.pc + 1];
+        std::cout << tag << " pc=0x" << std::hex << cpu.pc
+                << " op=0x" << std::setw(4) << std::setfill('0') << op
+                << std::dec << std::setfill(' ')
+                << "  " << disassemble(op, cpu.quirks)
+                << "  hash=" << hashState(cpu) << '\n'
+                << "History: "
+                << history.cursor << " / "
+                << history.records.size() << '\n';
+    };
+
+    while (isRunning) {
         Uint64 frameStart = SDL_GetPerformanceCounter();
         Uint64 elapsed = frameStart - previousCounter;
-        if (elapsed > frequency / 10) {
-            elapsed = frequency / 10;
-        }
+        if (elapsed > frequency / 10) elapsed = frequency / 10;
         previousCounter = frameStart;
 
         bool wasPaused = isPaused;
-        isRunning = handleEvents(inputQueue, cpu.frameNumber, instructionsPerSecond, isPaused, resetRequested);
+        isRunning = handleEvents(inputSample, instructionsPerSecond, isPaused, resetRequested, stepBackRequested, stepForwardRequested);
         if (wasPaused != isPaused) {
             frameAccumulator = 0.0;
-
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
         }
 
+        if (stepBackRequested) {
+            isPaused = true;
+            stepBack(cpu, inputSample, history);
+            dump("B");
+            stepBackRequested = false;
+            historyRequested = true;
+        }
+
+        if (stepForwardRequested) {
+            isPaused = true;
+            std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
+
+            if (history.cursor < history.records.size()){
+                stepForward(cpu, inputSample, history);
+            }
+            else {
+                recordStep(cpu, K, inputSample, history);
+            }
+            dump("F");
+            stepForwardRequested = false;
+            historyRequested = true;
+        }
+
         if (resetRequested) {
             frameAccumulator = 0.0;
-            inputQueue.clear();
-            
-            if (!resetCPU(cpu, filename)) {
-                isRunning = false;
-            }
-
+            inputSample.clearPressed();
+            history.records.clear();
+            history.cursor = 0;
+            resetCPU(cpu, filename);
             isPaused = false;
             resetRequested = false;
             continue;
         }
 
+        if (historyRequested) {
+            frameAccumulator = 0.0;
+            previousCounter = SDL_GetPerformanceCounter();
+            historyRequested = false;
+        }
+
         if (!isPaused && cpu.fault == CPUFault::None) {
             frameAccumulator += static_cast<double>(elapsed);
 
-            while (frameAccumulator >= frameInterval && isRunning) {
-                runFrame(cpu, instructionsPerSecond / 60, inputQueue);
+            int framesThisTick = 0;
+            while (frameAccumulator >= frameInterval && framesThisTick < maxFramesPerTick && isRunning) {
+                std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
+
+                bool reachedBoundary = false;
+                while (!reachedBoundary && cpu.fault == CPUFault::None && isRunning) {
+                    reachedBoundary = recordStep(cpu, K, inputSample, history);
+                }
 
                 frameAccumulator -= frameInterval;
+                framesThisTick++;
 
                 if (cpu.fault != CPUFault::None) {
                     std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';

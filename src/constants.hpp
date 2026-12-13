@@ -11,3 +11,5 @@ constexpr std::uint16_t PROGRAM_START = 0x200;
 constexpr int STACK_SIZE = 16;
 
 constexpr std::uint16_t FONT_START = 0x050;
+
+constexpr std::size_t STATE_SIZE = 6246;

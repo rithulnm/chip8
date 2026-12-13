@@ -2,9 +2,41 @@
 
 #include <cstdint>
 #include <vector>
-
+#include <cstddef>
+#include <utility>
 #include "cpu.hpp"
 #include "input.hpp"
 
-void runFrame(CPU& cpu, std::uint32_t instructionBudget, std::vector<InputEvent>& inputQueue);
-bool step(CPU& cpu);
+using mState = std::vector<std::uint8_t>;
+
+struct byteChange {
+    std::uint16_t index = 0;
+    std::uint8_t before = 0;
+    std::uint8_t after = 0;
+};
+
+struct StepRecord {
+    std::vector<byteChange> changes;
+    bool instructionExecuted = false;
+
+    inputSample inputBefore;
+    inputSample inputAfter;
+};
+
+constexpr std::size_t HISTORY_LIMIT = 10000;
+struct History {
+    std::vector<StepRecord> records;
+    std::size_t cursor = 0;
+};
+
+void runFrame(CPU& cpu, std::uint32_t K, inputSample& sample);
+void boundary(CPU& cpu, inputSample& sample);
+bool step(CPU& cpu, std::uint32_t K, inputSample& sample, bool* instructionExecuted = nullptr);
+std::uint64_t hashState(const CPU& cpu);
+mState saveState(const CPU& cpu);
+bool loadState(CPU& cpu, const mState& state);
+StepRecord compareStates(const mState& before, const mState& after);
+
+bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history);
+bool stepBack(CPU& cpu, inputSample& sample, History& history);
+bool stepForward(CPU& cpu, inputSample& sample, History& history);
