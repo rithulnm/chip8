@@ -1,5 +1,8 @@
 #include "platform.hpp"
 #include "input.hpp"
+#include "imgui.h"
+#include "backends/imgui_impl_sdl2.h"
+#include "backends/imgui_impl_sdlrenderer2.h"
 
 #include <vector>
 #include <iostream>
@@ -127,43 +130,129 @@ bool init(SDL_Window*& window,SDL_Renderer*& renderer){
     return true;
 }
 
+bool initImGui(SDL_Window* window, SDL_Renderer* renderer){
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 8.0f;
+    style.FrameRounding = 5.0f;
+    style.GrabRounding = 5.0f;
+    style.ScrollbarRounding = 5.0f;
+
+    style.Colors[ImGuiCol_WindowBg]        = ImVec4(0.075f, 0.065f, 0.105f, 1.0f);
+    style.Colors[ImGuiCol_TitleBg]         = ImVec4(0.12f, 0.09f, 0.18f, 1.0f);
+    style.Colors[ImGuiCol_TitleBgActive]   = ImVec4(0.20f, 0.12f, 0.32f, 1.0f);
+    style.Colors[ImGuiCol_FrameBg]         = ImVec4(0.14f, 0.12f, 0.19f, 1.0f);
+    style.Colors[ImGuiCol_Button]          = ImVec4(0.30f, 0.18f, 0.48f, 1.0f);
+    style.Colors[ImGuiCol_ButtonHovered]   = ImVec4(0.42f, 0.25f, 0.65f, 1.0f);
+    style.Colors[ImGuiCol_ButtonActive]    = ImVec4(0.50f, 0.30f, 0.75f, 1.0f);
+    style.Colors[ImGuiCol_Header]          = ImVec4(0.30f, 0.18f, 0.48f, 1.0f);
+    style.Colors[ImGuiCol_HeaderHovered]   = ImVec4(0.42f, 0.25f, 0.65f, 1.0f);
+    style.Colors[ImGuiCol_CheckMark]       = ImVec4(0.70f, 0.50f, 1.0f, 1.0f);
+
+    if (!ImGui_ImplSDL2_InitForSDLRenderer(window, renderer)) {
+        ImGui::DestroyContext();
+        return false;
+    }
+
+    if (!ImGui_ImplSDLRenderer2_Init(renderer)) {
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext();
+        return false;
+    }
+
+    return true;
+}
+
+void shutdownImGui() {
+    ImGui_ImplSDLRenderer2_Shutdown();
+    ImGui_ImplSDL2_Shutdown();
+    ImGui::DestroyContext();
+}
+
+void beginImGuiFrame() {
+    ImGui_ImplSDLRenderer2_NewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+
+    // Temporary window to verify that ImGui is working.
+    ImGui::SetNextWindowPos(ImVec2(15.0f, 15.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(290.0f, 145.0f), ImGuiCond_FirstUseEver);
+
+    ImGui::Begin("PELIT Debugger");
+
+    ImGui::TextColored(
+        ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+        "DEBUGGER UI INITIALIZED"
+    );
+
+    ImGui::Separator();
+    ImGui::Text("Dear ImGui is running.");
+    ImGui::Text("CHIP-8 execution is unchanged.");
+
+    ImGui::End();
+}
+
 void shutdown(SDL_Window* window, SDL_Renderer* renderer){
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
 }
 
-void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]){
+void finishImGuiFrame(SDL_Renderer* renderer) {
+    ImGui::Render();
+    ImGui_ImplSDLRenderer2_RenderDrawData(
+        ImGui::GetDrawData(),
+        renderer
+    );
+
+    SDL_RenderPresent(renderer);
+}
+
+void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
 
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    for (int y = 0; y < HEIGHT; y++){
-        for (int x = 0; x < WIDTH; x++){
-            if (disp[y][x] == 1){
+
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = 0; x < WIDTH; x++) {
+            if (disp[y][x] == 1) {
                 SDL_Rect pixel = {
                     x * SCALE,
                     y * SCALE,
                     SCALE,
-                    SCALE,
+                    SCALE
                 };
+
                 SDL_RenderFillRect(renderer, &pixel);
             }
         }
     }
 
-    SDL_RenderPresent(renderer);
+    finishImGuiFrame(renderer);
 }
+
 
 bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested){
     SDL_Event ev;
     
 
     while (SDL_PollEvent(&ev) != 0) {
+        ImGui_ImplSDL2_ProcessEvent(&ev);
+
         if (ev.type == SDL_QUIT) {
             return false;
         }
         else if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+            if (ImGui::GetIO().WantCaptureKeyboard) {
+                continue;
+            }
             int key = getKey(ev.key.keysym.sym);
 
             if (key != -1) {
@@ -423,5 +512,5 @@ void renderFault(SDL_Renderer* renderer, const char* message) {
     SDL_SetRenderDrawColor(renderer, 165, 162, 181, 255);
     splashCenteredText(renderer, "PRESS BACKSPACE", 215, 2);
 
-    SDL_RenderPresent(renderer);
+    finishImGuiFrame(renderer);
 }

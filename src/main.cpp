@@ -95,8 +95,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    addBreakpoint(breakpoints, 0x220); ///noticeiceineincocjre
-
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
 
@@ -107,6 +105,13 @@ int main(int argc, char* argv[]) {
         shutdownAudio();
         shutdown(window, renderer);
         return 0;
+    }
+
+    if (!initImGui(window, renderer)) {
+        std::cout << "Dear ImGui initialization failed.\n";
+        shutdownAudio();
+        shutdown(window, renderer);
+        return 1;
     }
 
     bool isRunning = true;
@@ -262,6 +267,8 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
         }
 
+        beginImGuiFrame();
+
         if (cpu.fault != CPUFault::None) {
             setSound(false);
             renderFault(renderer, getFaultMessage(cpu.fault));
@@ -285,6 +292,7 @@ int main(int argc, char* argv[]) {
     }
 
     shutdownAudio();
+    shutdownImGui();
     shutdown(window, renderer);
     return 0;
 }
