@@ -36,6 +36,7 @@ struct CPU {
 
     std::uint16_t pc = PROGRAM_START;
     std::uint16_t I = 0;
+    std::uint16_t romSize = 0;
 
     std::array<std::uint16_t, STACK_SIZE> stack {};
     uint8_t sp {0};
@@ -55,7 +56,9 @@ struct CPU {
     Xorshift32 rng;
 
     bool drawReady = false;
-    bool drawWaiting = false; 
+    bool drawWaiting = false;
+    
+    const char* presetLabel;
 };
 
 bool loadROM(CPU& cpu, const char* filename);

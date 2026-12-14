@@ -8,6 +8,11 @@
 #include <iostream>
 #include <cmath>
 #include <cstdint>
+#include "disassembler.hpp"
+#include <iomanip>
+#include <sstream>
+#include <cstdio>
+#include <cctype>
 
 int getKey(SDL_Keycode key) {
     switch (key) {
@@ -111,7 +116,7 @@ bool init(SDL_Window*& window,SDL_Renderer*& renderer){
         SDL_Quit();
         return false;
     }
-    window = SDL_CreateWindow("PELIT",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,WIDTH*SCALE,HEIGHT*SCALE,SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("PELIT",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED, 1280, 800, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     if (window == nullptr){
         std::cout << "Window Creation Error\n" << SDL_GetError() << std::endl;
         renderer = nullptr;
@@ -143,6 +148,9 @@ bool initImGui(SDL_Window* window, SDL_Renderer* renderer){
     style.FrameRounding = 5.0f;
     style.GrabRounding = 5.0f;
     style.ScrollbarRounding = 5.0f;
+    style.WindowPadding = ImVec2(12.0f, 10.0f);
+    style.FramePadding = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing = ImVec2(8.0f, 6.0f);
 
     style.Colors[ImGuiCol_WindowBg]        = ImVec4(0.075f, 0.065f, 0.105f, 1.0f);
     style.Colors[ImGuiCol_TitleBg]         = ImVec4(0.12f, 0.09f, 0.18f, 1.0f);
@@ -175,28 +183,903 @@ void shutdownImGui() {
     ImGui::DestroyContext();
 }
 
-void beginImGuiFrame() {
+static std::string formatHex(std::uint32_t value, int width)
+{
+    std::ostringstream out;
+    out << "0x"
+        << std::uppercase
+        << std::hex
+        << std::setfill('0')
+        << std::setw(width)
+        << value;
+    return out.str();
+}
+
+void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& history, std::uint16_t& selectedAddress, std::uint16_t& selectedMemoryAddress, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested, int& instructionsPerSecond){
     ImGui_ImplSDLRenderer2_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
 
-    // Temporary window to verify that ImGui is working.
-    ImGui::SetNextWindowPos(ImVec2(15.0f, 15.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(290.0f, 145.0f), ImGuiCond_FirstUseEver);
+    constexpr ImGuiWindowFlags panelFlags =
+        ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoSavedSettings;
 
-    ImGui::Begin("PELIT Debugger");
+    
+    // 1. HEADER
+    ImGui::SetNextWindowPos(ImVec2(12, 12));
+    ImGui::SetNextWindowSize(ImVec2(1256, 42));
+
+    ImGui::Begin("Header", nullptr, panelFlags);
+    float textY = (ImGui::GetWindowHeight() - ImGui::GetTextLineHeight()) * 0.5f;
+    ImGui::SetCursorPosY(textY);
 
     ImGui::TextColored(
         ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
-        "DEBUGGER UI INITIALIZED"
+        "PELIT"
     );
 
+    ImGui::SameLine(120);
+    ImGui::Text("CHIP-8 DEBUGGER");
+
+    ImGui::SameLine(350);
+    ImGui::Text(cpu.presetLabel);
+
+    ImGui::SameLine(1050);
+    if (isPaused) {
+        ImGui::TextColored(
+            ImVec4(1.0f, 0.72f, 0.35f, 1.0f),
+            "PAUSED"
+        );
+    }
+    else {
+        ImGui::TextColored(
+            ImVec4(0.40f, 0.85f, 0.60f, 1.0f),
+            "RUNNING"
+        );
+    }
+
+    ImGui::End();
+
+
+    // 2. CHIP-8 DISPLAY PANEL
+    ImGui::SetNextWindowPos(ImVec2(12, 64));
+    ImGui::SetNextWindowSize(ImVec2(760, 370));
+
+    ImGui::Begin("Display", nullptr, panelFlags);
+
+    ImGui::Text("CHIP-8 DISPLAY");
     ImGui::Separator();
-    ImGui::Text("Dear ImGui is running.");
-    ImGui::Text("CHIP-8 execution is unchanged.");
+
+    // Get the available space inside the panel.
+    ImVec2 available = ImGui::GetContentRegionAvail();
+
+    // Center the 640 x 320 display.
+    ImVec2 displayPos = ImGui::GetCursorScreenPos();
+
+    displayPos.x += (available.x - WIDTH * SCALE) / 2.0f;
+    displayPos.y += (available.y - HEIGHT * SCALE) / 2.0f;
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+    // Black display background.
+    drawList->AddRectFilled(
+        displayPos,
+        ImVec2(displayPos.x + WIDTH * SCALE,
+            displayPos.y + HEIGHT * SCALE),
+        IM_COL32(0, 0, 0, 255)
+    );
+
+    // Draw the CHIP-8 pixels.
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = 0; x < WIDTH; x++) {
+
+            if (cpu.disp[y][x] == 1) {
+
+                ImVec2 pixelMin(
+                    displayPos.x + x * SCALE,
+                    displayPos.y + y * SCALE
+                );
+
+                ImVec2 pixelMax(
+                    pixelMin.x + SCALE,
+                    pixelMin.y + SCALE
+                );
+
+                drawList->AddRectFilled(
+                    pixelMin,
+                    pixelMax,
+                    IM_COL32(255, 255, 255, 255)
+                );
+            }
+        }
+    }
+
+    ImGui::End();
+
+    
+    // 3. CURRENT INSTRUCTION
+    ImGui::SetNextWindowPos(ImVec2(782, 64));
+    ImGui::SetNextWindowSize(ImVec2(486, 80));
+
+    ImGui::Begin("Current Instruction", nullptr, panelFlags);
+
+    ImGui::Text("PC: %s", formatHex(cpu.pc, 3).c_str());
+
+    if (cpu.pc < MEMORY_SIZE - 1) {
+        std::uint16_t opcode =
+            (static_cast<std::uint16_t>(cpu.memory[cpu.pc]) << 8) |
+            cpu.memory[cpu.pc + 1];
+
+        ImGui::Text("OPCODE: %s", formatHex(opcode, 4).c_str());
+
+        std::string instruction = disassemble(opcode, cpu.quirks);
+
+        ImGui::TextWrapped("INSTRUCTION: %s", instruction.c_str());
+    }
+    else{
+        ImGui::Text("OPCODE: ---");
+        ImGui::Text("INSTRUCTION: Invalid address");
+    }
+
+    ImGui::End();
+
+
+    // 4. REGISTERS
+    ImGui::SetNextWindowPos(ImVec2(782, 152));
+    ImGui::SetNextWindowSize(ImVec2(486, 198));
+
+    ImGui::Begin("Registers", nullptr, panelFlags);
+
+    ImGui::Columns(2, nullptr, false);
+
+    for (int i = 0; i < 16; i++){
+        ImGui::Text("V%X: %s", i, formatHex(cpu.V[i], 2).c_str());
+
+        if (i == 7) ImGui::NextColumn();
+    }
+
+    ImGui::Columns(1);
+
+    ImGui::Separator();
+
+    ImGui::Text("I: %s       PC: %s",
+        formatHex(cpu.I, 3).c_str(),
+        formatHex(cpu.pc, 3).c_str());
+
+    ImGui::End();
+
+
+    // 5. TIMERS AND STACK
+    ImGui::SetNextWindowPos(ImVec2(782, 358));
+    ImGui::SetNextWindowSize(ImVec2(486, 76));
+
+    ImGui::Begin("Timers / Stack", nullptr, panelFlags);
+
+    ImGui::Columns(2, nullptr, false);
+
+    ImGui::Text(
+        "DELAY: %u",
+        static_cast<unsigned>(cpu.delayTimer)
+    );
+
+    ImGui::Text(
+        "SOUND: %u",
+        static_cast<unsigned>(cpu.soundTimer)
+    );
+
+    ImGui::NextColumn();
+
+    ImGui::Text(
+        "SP: %u / %d",
+        static_cast<unsigned>(cpu.sp),
+        STACK_SIZE
+    );
+
+    ImGui::Text("TOP: ");
+
+    if (cpu.sp > 0 && cpu.sp <= STACK_SIZE) {
+        ImGui::SameLine();
+        ImGui::Text(
+            "%s",
+            formatHex(cpu.stack[cpu.sp - 1], 3).c_str()
+        );
+    }
+    else {
+        ImGui::SameLine();
+        ImGui::TextDisabled("Empty");
+    }
+
+    ImGui::Columns(1);
+
+    ImGui::End();
+
+    //6. Bottom WorkSpace
+    ImGui::SetNextWindowPos(ImVec2(12, 444));
+    ImGui::SetNextWindowSize(ImVec2(1256, 238));
+
+    ImGui::Begin("Workspace", nullptr, panelFlags);
+
+    if (ImGui::BeginTabBar("DebuggerTabs")) {
+
+        if (ImGui::BeginTabItem("Disassembly")) {
+
+            ImGui::BeginChild("DisassemblyList", ImVec2(0, 0), false);
+
+            const ImU32 currentPCColor =
+                IM_COL32(90, 55, 145, 100);
+
+            const std::uint32_t romStart = PROGRAM_START;
+            const std::uint32_t romEnd = romStart + cpu.romSize;
+
+            if (ImGui::BeginTable(
+                    "DisassemblyTable",
+                    4,
+                    ImGuiTableFlags_Borders |
+                    ImGuiTableFlags_RowBg |
+                    ImGuiTableFlags_ScrollY |
+                    ImGuiTableFlags_Resizable |
+                    ImGuiTableFlags_SizingStretchProp
+                )) {
+
+                ImGui::TableSetupColumn(
+                    "BP", ImGuiTableColumnFlags_WidthFixed, 45.0f
+                );
+
+                ImGui::TableSetupColumn(
+                    "ADDRESS", ImGuiTableColumnFlags_WidthFixed, 100.0f
+                );
+
+                ImGui::TableSetupColumn(
+                    "OPCODE", ImGuiTableColumnFlags_WidthFixed, 100.0f
+                );
+
+                ImGui::TableSetupColumn(
+                    "INSTRUCTION", ImGuiTableColumnFlags_WidthStretch
+                );
+
+                ImGui::TableHeadersRow();
+
+                for (std::uint32_t address = romStart;
+                    address + 1 < romEnd;
+                    address += 2) {
+
+                    std::uint16_t opcode =
+                        (static_cast<std::uint16_t>(cpu.memory[address]) << 8) |
+                        cpu.memory[address + 1];
+
+                    std::string instruction =
+                        disassemble(opcode, cpu.quirks);
+
+                    const auto currentAddress =
+                        static_cast<std::uint16_t>(address);
+
+                    const bool isCurrentPC = currentAddress == cpu.pc;
+                    const bool isSelected = currentAddress == selectedAddress;
+                    const bool hasBP = hasBreakpoint(breakpoints, currentAddress);
+
+                    ImGui::TableNextRow();
+
+                    // Highlight the actual execution PC.
+                    if (isCurrentPC) {
+                        ImGui::TableSetBgColor(
+                            ImGuiTableBgTarget_RowBg0,
+                            currentPCColor
+                        );
+                    }
+
+                    // 1. BREAKPOINT GUTTER
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::PushID(static_cast<int>(address));
+
+                    ImVec2 cursor = ImGui::GetCursorScreenPos();
+                    float radius = 5.0f;
+
+                    ImGui::InvisibleButton("Breakpoint", ImVec2(28.0f, ImGui::GetTextLineHeight()));
+
+                    ImVec2 center(
+                        cursor.x + 14.0f,
+                        cursor.y + ImGui::GetTextLineHeight() * 0.5f
+                    );
+
+                    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                    if (hasBP) {
+                        drawList->AddCircleFilled(
+                            center,
+                            radius,
+                            IM_COL32(255, 65, 75, 255)
+                        );
+                    }
+                    else {
+                        drawList->AddCircle(
+                            center,
+                            radius,
+                            IM_COL32(125, 125, 145, 180),
+                            0,
+                            1.5f
+                        );
+                    }
+
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(
+                            hasBP ? "Remove breakpoint" : "Add breakpoint"
+                        );
+                    }
+
+                    if (ImGui::IsItemClicked()) {
+                        if (hasBP) {
+                            removeBreakpoint(breakpoints, currentAddress);
+                        }
+                        else {
+                            addBreakpoint(breakpoints, currentAddress);
+                        }
+                    }
+
+                    ImGui::PopID();
+
+                    // 2. ADDRESS / SELECTION
+                    ImGui::TableSetColumnIndex(1);
+
+                    std::string addressText = formatHex(address, 3);
+
+                    if (isSelected) {
+                        ImGui::PushStyleColor(
+                            ImGuiCol_Header,
+                            ImVec4(0.38f, 0.23f, 0.58f, 1.0f)
+                        );
+                    }
+
+                    if (ImGui::Selectable(
+                            addressText.c_str(),
+                            isSelected,
+                            ImGuiSelectableFlags_None
+                        )) {
+                        selectedAddress = currentAddress;
+                    }
+
+                    if (isSelected) {
+                        ImGui::PopStyleColor();
+                    }
+
+                    // 3. OPCODE
+                    ImGui::TableSetColumnIndex(2);
+                    ImGui::Text("%s", formatHex(opcode, 4).c_str());
+
+                    // 4. INSTRUCTION
+                    ImGui::TableSetColumnIndex(3);
+                    ImGui::Text("%s", instruction.c_str());
+                }
+
+                ImGui::EndTable();
+            }
+
+            ImGui::EndChild();
+
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Registers")) {
+            // 1. GENERAL REGISTERS
+            ImGui::Text("General Registers");
+
+            if (ImGui::BeginTable(
+                "RegisterTable",
+                4,
+                ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_RowBg |
+                ImGuiTableFlags_SizingStretchSame
+            )) {
+
+                for (int i = 0; i < 16; i += 2) {
+
+                    ImGui::TableNextRow();
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("V%X", i);
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%02X", cpu.V[i]);
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("V%X", i + 1);
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%02X", cpu.V[i + 1]);
+                }
+
+                ImGui::EndTable();
+            }
+
+            ImGui::Separator();
+
+            // 2. SPECIAL REGISTERS
+            ImGui::Text("Special Registers");
+
+            if (ImGui::BeginTable(
+                "SpecialRegisters",
+                3,
+                ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_SizingStretchSame
+            )) {
+
+                ImGui::TableNextRow();
+
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("PC");
+                ImGui::Text("%s", formatHex(cpu.pc, 3).c_str());
+
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("I");
+                ImGui::Text("%s", formatHex(cpu.I, 3).c_str());
+
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("SP");
+                ImGui::Text("%02X", cpu.sp);
+
+                ImGui::EndTable();
+            }
+
+            ImGui::Separator();
+
+            // 3. TIMERS
+            ImGui::Text("Timers");
+
+            if (ImGui::BeginTable(
+                "TimerTable",
+                2,
+                ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_SizingStretchSame
+            )) {
+
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("DELAY TIMER");
+                ImGui::Text("%02X", cpu.delayTimer);
+
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("SOUND TIMER");
+                ImGui::Text("%02X", cpu.soundTimer);
+
+                ImGui::EndTable();
+            }
+
+            ImGui::Separator();
+
+            // 4. STACK
+            ImGui::Text("Stack");
+
+            ImGui::TextDisabled(
+                "Occupied: %u / %d",
+                static_cast<unsigned>(cpu.sp),
+                STACK_SIZE
+            );
+
+            if (ImGui::BeginTable(
+                "StackTable",
+                3,
+                ImGuiTableFlags_Borders |
+                ImGuiTableFlags_RowBg |
+                ImGuiTableFlags_SizingStretchSame
+            )) {
+
+                ImGui::TableSetupColumn("INDEX");
+                ImGui::TableSetupColumn("RETURN ADDRESS");
+                ImGui::TableSetupColumn("STATUS");
+
+                ImGui::TableHeadersRow();
+
+                for (int i = 0; i < STACK_SIZE; i++) {
+
+                    ImGui::TableNextRow();
+
+                    const bool occupied =
+                        i < cpu.sp;
+
+                    const bool isTop =
+                        cpu.sp > 0 && i == cpu.sp - 1;
+
+                    if (isTop) {
+                        ImGui::TableSetBgColor(
+                            ImGuiTableBgTarget_RowBg0,
+                            IM_COL32(90, 55, 145, 130)
+                        );
+                    }
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%02d", i);
+
+                    ImGui::TableNextColumn();
+
+                    if (occupied) {
+                        ImGui::Text(
+                            "%s",
+                            formatHex(cpu.stack[i], 3).c_str()
+                        );
+                    }
+                    else {
+                        ImGui::TextDisabled("---");
+                    }
+
+                    ImGui::TableNextColumn();
+
+                    if (isTop) {
+                        ImGui::TextColored(
+                            ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+                            "TOP"
+                        );
+                    }
+                    else if (occupied) {
+                        ImGui::Text("USED");
+                    }
+                    else {
+                        ImGui::TextDisabled("EMPTY");
+                    }
+                }
+
+                ImGui::EndTable();
+            }
+
+            ImGui::EndTabItem();
+        }
+        //memoy tab
+        
+        if (ImGui::BeginTabItem("Memory")) {
+
+            static int memoryView = 0;
+            bool jumpToSelection = false;
+
+            // Navigation controls.
+            if (ImGui::Button("All Memory")) {
+                memoryView = 0;
+                jumpToSelection = true;
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("ROM")) {
+                memoryView = 1;
+                jumpToSelection = true;
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("Interpreter")) {
+                memoryView = 2;
+                jumpToSelection = true;
+            }
+
+            ImGui::SameLine();
+            ImGui::TextDisabled("|");
+            ImGui::SameLine();
+
+            if (ImGui::Button("Go to PC")) {
+                selectedMemoryAddress = cpu.pc;
+                jumpToSelection = true;
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("Go to I")) {
+                selectedMemoryAddress = cpu.I;
+                jumpToSelection = true;
+            }
+
+            // Determine visible memory range.
+            std::uint32_t viewStart = 0;
+            std::uint32_t viewEnd = MEMORY_SIZE;
+
+            if (memoryView == 1) {
+                viewStart = PROGRAM_START;
+                viewEnd = PROGRAM_START + cpu.romSize;
+
+                if (viewEnd > MEMORY_SIZE) {
+                    viewEnd = MEMORY_SIZE;
+                }
+            }
+            else if (memoryView == 2) {
+                viewStart = 0;
+                viewEnd = PROGRAM_START;
+            }
+
+            // Keep selection inside the current view.
+            if (viewEnd > viewStart) {
+                if (selectedMemoryAddress < viewStart ||
+                    selectedMemoryAddress >= viewEnd) {
+
+                    selectedMemoryAddress =
+                        static_cast<std::uint16_t>(viewStart);
+
+                    jumpToSelection = true;
+                }
+            }
+
+            ImGui::Separator();
+
+            // SELECTED BYTE INSPECTOR
+            ImGui::Text("SELECTED BYTE");
+
+            if (selectedMemoryAddress < MEMORY_SIZE) {
+
+                std::uint8_t value = cpu.memory[selectedMemoryAddress];
+
+                char binaryText[9];
+
+                for (int bit = 0; bit < 8; bit++) {
+                    binaryText[bit] =
+                        (value & (1 << (7 - bit))) ? '1' : '0';
+                }
+
+                binaryText[8] = '\0';
+
+                char character = std::isprint(
+                    static_cast<unsigned char>(value)
+                ) ? static_cast<char>(value) : '.';
+
+                ImGui::BeginTable(
+                    "SelectedByteInfo",
+                    5,
+                    ImGuiTableFlags_SizingStretchSame
+                );
+
+                ImGui::TableNextRow();
+
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextDisabled("ADDRESS");
+                ImGui::Text("%s", formatHex(selectedMemoryAddress, 3).c_str());
+
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextDisabled("HEX");
+                ImGui::Text("%s", formatHex(value, 2).c_str());
+
+                ImGui::TableSetColumnIndex(2);
+                ImGui::TextDisabled("DECIMAL");
+                ImGui::Text("%u", static_cast<unsigned>(value));
+
+                ImGui::TableSetColumnIndex(3);
+                ImGui::TextDisabled("BINARY");
+                ImGui::Text("%s", binaryText);
+
+                ImGui::TableSetColumnIndex(4);
+                ImGui::TextDisabled("CHARACTER");
+                ImGui::Text("'%c'", character);
+
+                ImGui::EndTable();
+            }
+
+            ImGui::Separator();
+
+            // MEMORY GRID
+            ImGui::BeginChild(
+                "MemoryList",
+                ImVec2(0, 0),
+                false
+            );
+
+            std::uint32_t firstRow = viewStart & ~15u;
+
+            if (ImGui::BeginTable(
+                    "MemoryTable",
+                    17,
+                    ImGuiTableFlags_Borders |
+                    ImGuiTableFlags_RowBg |
+                    ImGuiTableFlags_ScrollY |
+                    ImGuiTableFlags_SizingFixedFit
+                )) {
+
+                ImGui::TableSetupColumn(
+                    "ADDRESS",
+                    ImGuiTableColumnFlags_WidthFixed,
+                    75.0f
+                );
+
+                for (int i = 0; i < 16; i++) {
+                    char columnName[3];
+
+                    std::snprintf(
+                        columnName,
+                        sizeof(columnName),
+                        "%02X",
+                        i
+                    );
+
+                    ImGui::TableSetupColumn(
+                        columnName,
+                        ImGuiTableColumnFlags_WidthFixed,
+                        34.0f
+                    );
+                }
+
+                
+
+                ImGui::TableHeadersRow();
+
+                for (std::uint32_t row = firstRow;
+                    row < viewEnd;
+                    row += 16) {
+
+                    ImGui::TableNextRow();
+
+                    // ADDRESS COLUMN
+                    ImGui::TableSetColumnIndex(0);
+
+                    ImGui::Text(
+                        "%s",
+                        formatHex(row, 3).c_str()
+                    );
+
+                    // HEX COLUMNS
+                    for (int column = 0; column < 16; column++) {
+
+                        std::uint32_t address = row + column;
+
+                        ImGui::TableSetColumnIndex(column + 1);
+
+                        if (address < viewStart || address >= viewEnd) {
+                            ImGui::TextDisabled("--");
+                            continue;
+                        }
+
+                        std::uint16_t currentAddress =
+                            static_cast<std::uint16_t>(address);
+
+                        std::uint8_t value = cpu.memory[address];
+
+                        bool isSelected =
+                            currentAddress == selectedMemoryAddress;
+
+                        bool isPC =
+                            currentAddress == cpu.pc;
+
+                        bool isI =
+                            currentAddress == cpu.I;
+
+                        ImGui::PushID(static_cast<int>(address));
+
+                        // Highlight execution PC and index register.
+                        if (isPC) {
+                            ImGui::TableSetBgColor(
+                                ImGuiTableBgTarget_CellBg,
+                                IM_COL32(100, 65, 160, 150)
+                            );
+                        }
+                        else if (isI) {
+                            ImGui::TableSetBgColor(
+                                ImGuiTableBgTarget_CellBg,
+                                IM_COL32(170, 125, 40, 110)
+                            );
+                        }
+
+                        if (isSelected) {
+                            ImGui::PushStyleColor(
+                                ImGuiCol_Header,
+                                ImVec4(0.55f, 0.32f, 0.82f, 1.0f)
+                            );
+                        }
+
+                        char byteText[16];
+
+                        std::snprintf(
+                            byteText,
+                            sizeof(byteText),
+                            "%02X##memory_%03X",
+                            value,
+                            static_cast<unsigned>(address)
+                        );
+
+                        if (ImGui::Selectable(
+                                byteText,
+                                isSelected,
+                                ImGuiSelectableFlags_None,
+                                ImVec2(30.0f, 0.0f)
+                            )) {
+                            selectedMemoryAddress = currentAddress;
+                        }
+
+                        if (isSelected) {
+                            if (jumpToSelection) {
+                                ImGui::SetScrollHereY(0.5f);
+                                jumpToSelection = false;
+                            }
+
+                            ImGui::PopStyleColor();
+                        }
+
+                        ImGui::PopID();
+                    }
+                }
+
+                ImGui::EndTable();
+            }
+
+            ImGui::EndChild();
+
+            ImGui::EndTabItem();
+        }
+
+
+
+        ImGui::EndTabBar();
+    }
+
+    ImGui::End();
+
+
+    // 7. EXECUTION CONTROL BAR
+    ImGui::SetNextWindowPos(ImVec2(12, 690));
+    ImGui::SetNextWindowSize(ImVec2(1256, 72));
+
+    ImGui::Begin(
+        "Execution Controls",
+        nullptr,
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoCollapse
+    );
+
+    // Execution buttons
+    if (ImGui::Button(isPaused ? "Continue" : "Pause")) {
+        isPaused = !isPaused;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Step Back")) {
+        isPaused = true;
+        stepBackRequested = true;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Step Forward")) {
+        isPaused = true;
+        stepForwardRequested = true;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Reset")) {
+        resetRequested = true;
+    }
+
+    // History position
+    ImGui::SameLine(430);
+
+    ImGui::Text(
+        "HISTORY: %zu / %zu",
+        history.cursor,
+        history.records.size()
+    );
+
+    // Execution speed
+    ImGui::SameLine(850);
+
+    ImGui::TextDisabled("SPEED");
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("-")) {
+        if (instructionsPerSecond > 60) {
+            instructionsPerSecond -= 60;
+        }
+    }
+
+    ImGui::SameLine();
+
+    ImGui::Text("%d IPS", instructionsPerSecond);
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("+")) {
+        if (instructionsPerSecond < 6000) {
+            instructionsPerSecond += 60;
+        }
+    }
 
     ImGui::End();
 }
+
 
 void shutdown(SDL_Window* window, SDL_Renderer* renderer){
     SDL_DestroyRenderer(renderer);
@@ -214,26 +1097,9 @@ void finishImGuiFrame(SDL_Renderer* renderer) {
     SDL_RenderPresent(renderer);
 }
 
-void render(SDL_Renderer* renderer, const std::uint8_t disp[HEIGHT][WIDTH]) {
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+void render(SDL_Renderer* renderer, const std::uint8_t [HEIGHT][WIDTH]) {
+    SDL_SetRenderDrawColor(renderer, 20, 21, 28, 255);
     SDL_RenderClear(renderer);
-
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-    for (int y = 0; y < HEIGHT; y++) {
-        for (int x = 0; x < WIDTH; x++) {
-            if (disp[y][x] == 1) {
-                SDL_Rect pixel = {
-                    x * SCALE,
-                    y * SCALE,
-                    SCALE,
-                    SCALE
-                };
-
-                SDL_RenderFillRect(renderer, &pixel);
-            }
-        }
-    }
 
     finishImGuiFrame(renderer);
 }
@@ -250,9 +1116,6 @@ bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPause
             return false;
         }
         else if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
-            if (ImGui::GetIO().WantCaptureKeyboard) {
-                continue;
-            }
             int key = getKey(ev.key.keysym.sym);
 
             if (key != -1) {
@@ -288,6 +1151,7 @@ bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPause
                     stepForwardRequested = true;
                     break;
             }
+
         }
         else if (ev.type == SDL_KEYUP) {
             int key = getKey(ev.key.keysym.sym);

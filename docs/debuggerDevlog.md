@@ -205,3 +205,62 @@
 - Forward replay reproduced the exact previously recorded states.
 - State hashes matched across backward and forward navigation.
 - The history cursor moved correctly
+## 2026-12-13: Breakpoint implementation
+
+**Done**
+- Added the `Breakpoints` structure to store breakpoint addresses.
+- Implemented `addBreakpoint()`, `removeBreakpoint()` and `hasBreakpoint()`.
+- Prevented duplicate breakpoint addresses.
+- Integrated breakpoint checks into the runtime loop so execution pauses before executing an instruction at a breakpoint.
+- Added one-time breakpoint skipping when resuming, allowing execution to proceed past the breakpoint instead of immediately stopping again.
+- Verified that stepping backward and forward through history does not itself trigger breakpoint checks.
+
+**Testing**
+- Tested breakpoint insertion, duplicate prevention, removal and lookup.
+- Tested runtime behaviour using `roms/history_test.ch8`.
+- Confirmed that execution pauses at the configured address and can continue past it.
+- All 25 breakpoint tests passed.
+
+**Milestone result**
+- Breakpoint storage and runtime behaviour are implemented.
+- The backend is ready for breakpoint controls in the debugger interface.
+
+## 2026-12-13 to 2026-12-14: Dear ImGui debugger interface
+
+**Goal**
+- Replace the emulator's basic runtime presentation with an integrated debugger interface.
+- Keep the CPU, machine and history implementation independent of the UI.
+- Make execution state and debugging information visible while the emulator runs.
+
+**Done**
+- Added Dear ImGui as a Git submodule under `external/imgui`.
+- Integrated the SDL2 platform backend and SDL_Renderer2 renderer backend.
+- Added ImGui initialization, frame creation, rendering and shutdown to the platform layer.
+- Forwarded SDL events to ImGui while preserving the emulator's existing keyboard controls.
+- Built the main debugger layout with a header, CHIP-8 display, live state panels, workspace and execution controls.
+- Kept the CHIP-8 display at its existing 640x320 rendering size.
+- Added a live current-instruction panel showing the current PC, opcode and disassembly.
+- Added live register, timer and stack information.
+- Added workspace tabs for Disassembly, Registers and Memory.
+- Added a disassembly table with address, opcode and instruction columns.
+- Added a breakpoint gutter to the disassembly listing, allowing breakpoints to be toggled from the UI.
+- Highlighted the current execution address in the disassembly listing.
+- Added register inspection for general registers, special registers, timers and stack entries.
+- Added memory inspection with All Memory, ROM and Interpreter views, plus navigation to the PC and I register.
+- Added a selected-memory-byte inspector with hexadecimal, decimal, binary and character representations.
+- Added Continue/Pause, Step Back, Step Forward and Reset controls.
+- Added an execution-speed control and a history position indicator showing the current cursor and total recorded records.
+- Passed the history object into the UI as a const reference for displaying history information without allowing the UI to mutate it.
+- Added the selected disassembly address as UI state separate from the CPU's execution PC, so browsing an address does not change machine execution state.
+
+**Current status**
+- The main debugger layout and its core inspection panels are integrated.
+- Execution and history controls are connected to the existing runtime requests.
+- Breakpoint controls are connected to the breakpoint backend.
+- UI spacing, alignment and a few visual refinements are still being adjusted.
+- The current UI changes have not yet been committed.
+
+**Next**
+- Finish the remaining layout and visual adjustments.
+- Build and test the updated interface, then commit the UI milestone.
+- Continue with disassembly navigation while keeping the selected address independent of the execution PC.

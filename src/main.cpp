@@ -72,12 +72,16 @@ int main(int argc, char* argv[]) {
     CPU cpu;
     History history;
     Breakpoints breakpoints;
+    std::uint16_t selectedAddress = PROGRAM_START;
+    std::uint16_t selectedMemoryAddress = PROGRAM_START;
 
     if (!setQuirks(cpu, preset)) {
         std::cout << "Unknown preset\n";
         return 1;
     }
 
+    cpu.presetLabel = preset;
+    
     if (hasCustomSeed) {
         cpu.initialSeed = (customSeed == 0) ? 1u : customSeed;
         cpu.rng.reset(cpu.initialSeed);
@@ -267,7 +271,7 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
         }
 
-        beginImGuiFrame();
+        beginImGuiFrame(cpu, breakpoints, history, selectedAddress, selectedMemoryAddress, isPaused, resetRequested, stepBackRequested, stepForwardRequested, instructionsPerSecond);
 
         if (cpu.fault != CPUFault::None) {
             setSound(false);

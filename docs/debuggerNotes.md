@@ -647,9 +647,8 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Blocked execution handling.
 
 **Machine-state management**
-- Machine-state hashing.
-- Machine-state serialization.
-- Machine-state restoration.
+- Machine-state hashing using FNV-1a.
+- Machine-state serialization and restoration.
 - Little-endian byte encoding.
 - Invalid serialized-size rejection.
 - Deterministic RNG-state preservation.
@@ -664,45 +663,91 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Forward history replay.
 - Input-state restoration.
 - Future-history truncation when recording from an earlier position.
-- Bounded history with oldest-record eviction.
+- Bounded history with oldest-record eviction (10,000 records).
 
 **Debugging support**
-- CHIP-8 disassembler.
-- Compatibility-quirk annotations.
+- CHIP-8 disassembler with compatibility-quirk annotations.
 - Manual backward and forward stepping.
 - Pause and resume integration.
 - Console-based PC, opcode, disassembly and hash output.
 - Deterministic history test ROM.
+- Breakpoint storage through `Breakpoints`.
+- `addBreakpoint()`, `removeBreakpoint()` and `hasBreakpoint()`.
+- Runtime breakpoint checks that pause before executing the instruction at the breakpoint.
+- One-time breakpoint skipping when resuming from a breakpoint.
+- Automated breakpoint tests (25 passed).
 
-### Not yet implemented
+**Graphical debugger interface**
+- Dear ImGui integrated as a Git submodule.
+- SDL2 platform and SDL_Renderer2 renderer backends integrated.
+- Main debugger layout with header, CHIP-8 display, live information panels, workspace and execution controls.
+- Existing 640x320 CHIP-8 display retained.
+- Current-instruction panel with PC, opcode and disassembly.
+- Live V-register, PC, I, timer and stack inspection.
+- Disassembly, Registers and Memory workspace tabs.
+- Disassembly listing with breakpoint gutter and current execution-PC highlighting.
+- UI breakpoint toggling connected to the breakpoint backend.
+- Register inspector for general registers, special registers, timers and stack.
+- Memory inspector with All Memory, ROM and Interpreter views, PC/I navigation and selected-byte details.
+- Continue/Pause, Step Back, Step Forward and Reset controls.
+- Execution-speed controls and history cursor/record-count display.
+- UI history access uses a const reference; the interface displays history state without directly mutating the history records.
 
-- Graphical SDL debugger interface.
-- Register and memory inspector.
-- Visible execution-history timeline.
-- Breakpoints.
-- Dedicated branch/force-new-timeline control.
-- Replay file saving and loading.
-- Full execution-session replay.
+### Not yet implemented or unfinished
+
+- Full execution-session replay and replay-file saving/loading.
+- Dedicated force-new-branch control.
+- Disassembly navigation and address-following interactions are still to be completed.
+- Final UI spacing, alignment and visual refinements are still in progress.
+- Responsive layout behaviour has not yet been completed.
+- The current UI milestone has not yet been committed.
 
 ---
 
-## 17. Next development stage
+## 17. Current interface design and state
 
-**SDL debugger interface**
+The current interface uses a dark purple/black visual theme.
 
-The execution-history backend is implemented and manually validated. The next stage is to expose its functionality through the emulator window.
+### Layout
 
-Planned interface components:
+- Header with PELIT branding, debugger label, selected preset and running/paused status.
+- CHIP-8 display on the left.
+- Current instruction and live CPU information on the right.
+- Bottom workspace with Disassembly, Registers and Memory tabs.
+- Execution controls along the bottom, including history position and execution speed.
 
-1. Current program counter and opcode.
-2. Disassembled current instruction.
-3. V0–VF register display.
-4. I, PC, SP and timer inspection.
-5. Memory inspection.
-6. Pause, resume, step backward and step forward controls.
-7. Visible history position.
+### Disassembly design
 
-The existing CHIP-8 display should remain intact. The debugging interface will be added alongside it rather than replacing or shrinking the game display.
+- The listing shows breakpoint gutter, address, opcode and decoded instruction.
+- The current execution PC is highlighted.
+- Breakpoints can be toggled from the gutter.
+- The selected disassembly address is intended to remain separate from `cpu.pc`.
+- Browsing or selecting an address must not change machine execution state.
+
+### Memory design
+
+- Supports All Memory, ROM and Interpreter views.
+- Includes navigation to the current PC and I register.
+- Selecting a byte displays its address and hexadecimal, decimal, binary and character representations.
+
+### Current UI work
+
+The core panels and controls are integrated. Remaining work is primarily visual refinement and completing disassembly navigation. The user has identified further spacing/alignment and layout adjustments to make before committing this milestone.
+
+---
+
+## 18. Next development stage
+
+**Finish the current UI milestone, then complete disassembly navigation.**
+
+1. Finish the remaining spacing, alignment and layout adjustments.
+2. Build and manually test the updated interface.
+3. Commit the completed debugger UI milestone.
+4. Implement disassembly navigation while preserving the separation between the selected address and the CPU's execution PC.
+5. Add useful address-following behaviour for control-flow destinations where appropriate.
+6. Continue validating breakpoint interaction with stepping and history navigation.
+
+After the UI milestone, future work can include replay-file saving/loading and a defined full-session replay format.
 
 ---
 
@@ -713,11 +758,14 @@ The existing CHIP-8 display should remain intact. The debugging interface will b
 - Core emulator, compatibility behaviour, runtime controls, audio, graphics, fault handling and game testing are finished.
 
 **PELIT Debugger**
-- Execution foundation completed.
-- Machine-state hashing and serialization completed.
+- Deterministic execution foundation implemented.
+- Machine-state hashing, serialization and restoration implemented and tested.
 - Diff-based execution history implemented.
 - Reverse stepping and forward history replay implemented and tested.
-- Bounded history implemented.
-- Disassembler implemented and tested.
+- Bounded history implemented and tested.
+- Disassembler implemented (323 tests passed).
 - Runtime stepping controls integrated.
-- SDL debugger interface is the next major development stage.
+- Breakpoint backend and runtime integration implemented (25 tests passed).
+- Dear ImGui debugger interface integrated with SDL2.
+- Main inspection panels, memory/register views, breakpoint gutter and execution/history controls integrated.
+- Current focus: finish UI refinements, commit the UI milestone, then implement disassembly navigation.

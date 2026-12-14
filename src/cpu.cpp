@@ -5,6 +5,7 @@
 #include <iostream>
 
 bool resetCPU(CPU& cpu, const char* filename) {
+    cpu.romSize = 0;
     cpu.rng.reset(cpu.initialSeed);
     cpu.fault = CPUFault::None;
     cpu.V.fill(0);
@@ -52,7 +53,7 @@ bool loadROM(CPU& cpu, const char* filename){
     fin.read(reinterpret_cast<char*>(&cpu.memory[PROGRAM_START]), MEMORY_SIZE - PROGRAM_START);
 
     std::streamsize bytesRead = fin.gcount();
-
+    
     if (fin.peek() != EOF) {
         std::cout << "ROM is too large to fit in memory\n";
         return false;
@@ -63,7 +64,7 @@ bool loadROM(CPU& cpu, const char* filename){
         std::cout << "ROM is empty\n";
         return false;
     }
-
+    cpu.romSize = static_cast<std::uint16_t>(bytesRead);
     std::cout << "ROM loaded: " << bytesRead << " bytes\n";
 
     
