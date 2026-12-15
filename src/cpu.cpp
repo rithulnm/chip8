@@ -72,6 +72,8 @@ bool loadROM(CPU& cpu, const char* filename){
 }
 
 bool executeInstruction(CPU& cpu){
+    cpu.memoryWrites.clear();
+
     if (cpu.pc >= MEMORY_SIZE - 1) {
         cpu.fault = CPUFault::PCOutOfRange;
         return false;
@@ -360,8 +362,13 @@ bool executeInstruction(CPU& cpu){
 
                 std::uint8_t n = cpu.V[X];
 
+                cpu.memoryWrites.push_back(cpu.I);
                 cpu.memory[cpu.I] = n / 100;
+
+                cpu.memoryWrites.push_back(cpu.I + 1);
                 cpu.memory[cpu.I + 1] = (n / 10) % 10;
+
+                cpu.memoryWrites.push_back(cpu.I + 2);
                 cpu.memory[cpu.I + 2] = n % 10;
             }
             else if (NN == 0x55) {
@@ -371,6 +378,7 @@ bool executeInstruction(CPU& cpu){
                 }
 
                 for (int i = 0; i <= X; i++) {
+                    cpu.memoryWrites.push_back(cpu.I + i);
                     cpu.memory[cpu.I + i] = cpu.V[i];
                 }
                 if (cpu.quirks.loadStoreIncrementsI) {

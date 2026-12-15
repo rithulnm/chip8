@@ -201,6 +201,7 @@ bool loadState(CPU& cpu, const mState& state) {
 
     for (auto& m : cpu.memory) m = state[pos++];
 
+    cpu.memoryWrites.clear();
     return true;
 }
 
@@ -230,6 +231,9 @@ bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history
 
     StepRecord record = compareStates(before, after);
     record.instructionExecuted = instructionExecuted;
+    if (instructionExecuted) {
+        record.memoryWrites = cpu.memoryWrites;
+    }
     record.inputBefore = inputBefore;
     record.inputAfter = sample;
 
@@ -268,8 +272,9 @@ bool stepBack(CPU& cpu, inputSample& sample, History& history) {
 
     if (!loadState(cpu, state)) return false;
     sample = record.inputBefore;
-
     history.cursor--;
+
+    cpu.memoryWrites.clear();
     return true;
 }
 
@@ -285,9 +290,9 @@ bool stepForward(CPU& cpu, inputSample& sample, History& history) {
 
     if (!loadState(cpu, state)) return false;
     sample = record.inputAfter;
-
-    history.cursor++;
     
+    cpu.memoryWrites = record.memoryWrites;
+    history.cursor++;
     return true;
 }
 
@@ -360,6 +365,52 @@ bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
             return true;
         }
     }
+    return false;
+}
+
+void addMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
+    if (address >= MEMORY_SIZE) return;
+
+    if (!hasMemoryWriteBreakpoint(breakpoints, address)) {
+        breakpoints.memoryWriteAddresses.push_back(address);
+    }
+}
+
+void removeMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::size_t i = 0; i < breakpoints.memoryWriteAddresses.size(); i++) {
+        if (breakpoints.memoryWriteAddresses[i] == address) {
+            breakpoints.memoryWriteAddresses.erase(
+                breakpoints.memoryWriteAddresses.begin() + i
+            );
+            return;
+        }
+    }
+}
+
+bool hasMemoryWriteBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::uint16_t breakpoint : breakpoints.memoryWriteAddresses) {
+        if (breakpoint == address) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool memoryWriteBreakpointMatches(
+    const Breakpoints& breakpoints,
+    const CPU& cpu,
+    std::uint16_t* hitAddress
+) {
+    for (std::uint16_t writtenAddress : cpu.memoryWrites) {
+        if (hasMemoryWriteBreakpoint(breakpoints, writtenAddress)) {
+            if (hitAddress) {
+                *hitAddress = writtenAddress;
+            }
+            return true;
+        }
+    }
+
     return false;
 }
 

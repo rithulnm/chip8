@@ -35,11 +35,13 @@ struct BPCondition {
 struct Breakpoints {
     std::vector<std::uint16_t> addresses;
     std::vector<BPCondition> conditions;
+    std::vector<std::uint16_t> memoryWriteAddresses;
 };
 
 
 struct StepRecord {
     std::vector<byteChange> changes;
+    std::vector<std::uint16_t> memoryWrites;
     bool instructionExecuted = false;
 
     inputSample inputBefore;
@@ -74,3 +76,13 @@ void setBreakpointCondition(Breakpoints& breakpoints, std::uint16_t address, std
 void clearBreakpointCondition( Breakpoints& breakpoints, std::uint16_t address);
 
 bool breakpointMatches( const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t address);
+
+
+void addMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
+void removeMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
+bool hasMemoryWriteBreakpoint(const Breakpoints& breakpoints, std::uint16_t address);
+bool memoryWriteBreakpointMatches(
+    const Breakpoints& breakpoints,
+    const CPU& cpu,
+    std::uint16_t* hitAddress = nullptr
+);

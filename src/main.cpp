@@ -132,6 +132,9 @@ int main(int argc, char* argv[]) {
     std::uint16_t breakpointAddress = 0;
     inputSample inputSample;
 
+    bool memoryWriteBreakpointHit = false;
+    std::uint16_t memoryWriteBreakpointAddress = 0;
+
     Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 previousCounter = SDL_GetPerformanceCounter();
 
@@ -160,6 +163,7 @@ int main(int argc, char* argv[]) {
         bool wasPaused = isPaused;
         isRunning = handleEvents(inputSample, instructionsPerSecond, isPaused, resetRequested, stepBackRequested, stepForwardRequested);
         if (wasPaused != isPaused) {
+        
             frameAccumulator = 0.0;
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
@@ -170,10 +174,17 @@ int main(int argc, char* argv[]) {
                 }
 
                 breakpointHit = false;
+
+                if (wasPaused && !isPaused && memoryWriteBreakpointHit) {
+                    memoryWriteBreakpointHit = false;
+                    memoryWriteBreakpointAddress = 0;
+                }
             }
         }
 
         if (stepBackRequested) {
+            memoryWriteBreakpointHit = false;
+            memoryWriteBreakpointAddress = 0;
             isPaused = true;
             stepBack(cpu, inputSample, history);
             dump("B");
@@ -186,6 +197,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (stepForwardRequested) {
+            memoryWriteBreakpointHit = false;
+            memoryWriteBreakpointAddress = 0;
             isPaused = true;
             std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
 
@@ -205,6 +218,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (resetRequested) {
+            memoryWriteBreakpointHit = false;
+            memoryWriteBreakpointAddress = 0;
             frameAccumulator = 0.0;
             inputSample.clearPressed();
 
@@ -250,8 +265,23 @@ int main(int argc, char* argv[]) {
                         }
                     }
                     bool instructionExecuted = false;
-
                     reachedBoundary = recordStep(cpu, K, inputSample, history, &instructionExecuted);
+
+                    if (instructionExecuted) {
+                        std::uint16_t hitAddress = 0;
+
+                        if (memoryWriteBreakpointMatches(breakpoints, cpu, &hitAddress)) {
+                            isPaused = true;
+                            memoryWriteBreakpointHit = true;
+                            memoryWriteBreakpointAddress = hitAddress;
+
+                            std::cout << "Memory write breakpoint hit at 0x"
+                                    << std::hex << hitAddress << std::dec << '\n';
+
+                            dump("MEMORY WRITE");
+                            break;
+                        }
+                    }
 
                     if (skipBreakpointOnce && instructionExecuted) {
                         skipBreakpointOnce = false;
@@ -271,7 +301,9 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
         }
 
-        beginImGuiFrame(cpu, breakpoints, history, selectedAddress, selectedMemoryAddress, isPaused, resetRequested, stepBackRequested, stepForwardRequested, instructionsPerSecond);
+        beginImGuiFrame(cpu, breakpoints, history, selectedAddress, selectedMemoryAddress, 
+            isPaused, resetRequested, stepBackRequested, stepForwardRequested, instructionsPerSecond,
+            memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
 
         if (cpu.fault != CPUFault::None) {
             setSound(false);

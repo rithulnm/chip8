@@ -5,6 +5,7 @@
 #include <string>
 #include "constants.hpp"
 #include "xorshift.hpp"
+#include <vector>
 
 enum class CPUFault {
     None,
@@ -59,6 +60,8 @@ struct CPU {
     bool drawWaiting = false;
     
     const char* presetLabel;
+    std::vector<std::uint16_t> memoryWrites;
+    
 };
 
 bool loadROM(CPU& cpu, const char* filename);

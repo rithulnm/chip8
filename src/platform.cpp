@@ -201,7 +201,10 @@ static std::string formatHex(std::uint32_t value, int width)
 
 constexpr float DISPLAY_SCALE = 11.0f;
 
-void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& history, std::uint16_t& selectedAddress, std::uint16_t& selectedMemoryAddress, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested, int& instructionsPerSecond) {
+void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& history, 
+    std::uint16_t& selectedAddress, std::uint16_t& selectedMemoryAddress, bool& isPaused, 
+    bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested, int& instructionsPerSecond,
+    bool memoryWriteBreakpointHit, std::uint16_t memoryWriteBreakpointAddress) {
     enum class WatchType {
         Register,
         Memory
@@ -459,6 +462,21 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         memoryHighlights.end()
     );
 
+    for (auto& watch : watches) {
+        std::uint16_t currentValue = readWatchValue(watch);
+
+        if (!watch.initialized) {
+            watch.value = currentValue;
+            watch.previousValue = currentValue;
+            watch.initialized = true;
+        }
+        else if (currentValue != watch.value) {
+            watch.previousValue = watch.value;
+            watch.value = currentValue;
+            watch.changedAt = now;
+        }
+    }
+
     if (inspectedPC < MEMORY_SIZE - 1) {
         inspectedOpcode = static_cast<std::uint16_t>(
             (cpu.memory[inspectedPC] << 8) |
@@ -500,7 +518,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::Text("CHIP-8 DEBUGGER");
 
     ImGui::SameLine(350);
-    ImGui::Text(cpu.presetLabel);
+    ImGui::TextUnformatted(cpu.presetLabel);
 
     ImGui::SameLine(1050);
 
@@ -841,94 +859,55 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             ImGui::Separator();
 
             if (ImGui::BeginTable(
-                "WatchTable",
-                4,
+                "WatchTable", 4,
                 ImGuiTableFlags_Borders |
                 ImGuiTableFlags_RowBg |
                 ImGuiTableFlags_SizingStretchProp
             )) {
-
                 ImGui::TableSetupColumn("EXPRESSION");
                 ImGui::TableSetupColumn("VALUE");
                 ImGui::TableSetupColumn("PREVIOUS");
                 ImGui::TableSetupColumn("ACTION");
-
                 ImGui::TableHeadersRow();
 
-                Uint32 now = SDL_GetTicks();
+                int removeIndex = -1;
 
                 for (int i = 0; i < static_cast<int>(watches.size()); i++) {
+                    const WatchEntry& watch = watches[i];
 
-                    WatchEntry& watch = watches[i];
+                    const int width = (watch.type == WatchType::Memory ||
+                                    watch.index <= 15 ||
+                                    watch.index == 19 ||
+                                    watch.index == 20) ? 2 : 3;
 
-                    std::uint16_t currentValue = readWatchValue(watch);
-
-                    if (!watch.initialized) {
-                        watch.value = currentValue;
-                        watch.previousValue = currentValue;
-                        watch.initialized = true;
-                    }
-                    else if (currentValue != watch.value) {
-                        watch.previousValue = watch.value;
-                        watch.value = currentValue;
-                        watch.changedAt = now;
-                    }
-
-                    bool recentlyChanged =
-                        watch.changedAt != 0 &&
-                        now - watch.changedAt < 800;
+                    const bool recentlyChanged =
+                        watch.changedAt != 0 && now - watch.changedAt < 800;
 
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
-                    ImGui::Text("%s", watch.label.c_str());
+                    ImGui::TextUnformatted(watch.label.c_str());
 
                     ImGui::TableNextColumn();
-
-                    if (recentlyChanged) {
-                        ImGui::TextColored(
-                            ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
-                            "%s",
-                            formatHex(watch.value, watch.type == WatchType::Memory ||
-                                watch.index <= 15 || watch.index == 19 ||
-                                watch.index == 20 ? 2 : 3).c_str()
-                        );
-                    }
-                    else {
-                        ImGui::Text(
-                            "%s",
-                            formatHex(watch.value, watch.type == WatchType::Memory ||
-                                watch.index <= 15 || watch.index == 19 ||
-                                watch.index == 20 ? 2 : 3).c_str()
-                        );
-                    }
+                    if (recentlyChanged)
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.90f, 0.70f, 1.0f));
+                    ImGui::TextUnformatted(formatHex(watch.value, width).c_str());
+                    if (recentlyChanged)
+                        ImGui::PopStyleColor();
 
                     ImGui::TableNextColumn();
-
-                    ImGui::Text(
-                        "%s",
-                        formatHex(
-                            watch.previousValue,
-                            watch.type == WatchType::Memory ||
-                                watch.index <= 15 || watch.index == 19 ||
-                                watch.index == 20 ? 2 : 3
-                        ).c_str()
-                    );
+                    ImGui::TextUnformatted(formatHex(watch.previousValue, width).c_str());
 
                     ImGui::TableNextColumn();
-
                     ImGui::PushID(i);
-
-                    if (ImGui::SmallButton("Remove")) {
-                        watches.erase(watches.begin() + i);
-                        ImGui::PopID();
-                        break;
-                    }
-
+                    if (ImGui::SmallButton("Remove"))
+                        removeIndex = i;
                     ImGui::PopID();
                 }
 
                 ImGui::EndTable();
+
+                if (removeIndex >= 0) watches.erase(watches.begin() + removeIndex);
             }
 
             if (watches.empty()) {
@@ -1793,6 +1772,9 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                         std::uint8_t value = cpu.memory[address];
 
+                        bool hasWriteBreakpoint =
+                            hasMemoryWriteBreakpoint(breakpoints, currentAddress);
+
                         bool isSelected =
                             currentAddress == selectedMemoryAddress;
 
@@ -1834,6 +1816,12 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                             ImGui::TableSetBgColor(
                                 ImGuiTableBgTarget_CellBg,
                                 IM_COL32(165, 120, 45, 115)
+                            );
+                        }
+                        else if (hasWriteBreakpoint) {
+                            ImGui::TableSetBgColor(
+                                ImGuiTableBgTarget_CellBg,
+                                IM_COL32(145, 65, 65, 105)
                             );
                         }
 
@@ -1878,9 +1866,10 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                         if (ImGui::IsItemHovered()) {
                             ImGui::SetTooltip(
-                                "Address: %s\nValue: 0x%02X",
+                                "Address: %s\nValue: 0x%02X%s",
                                 formatHex(currentAddress, 3).c_str(),
-                                value
+                                value,
+                                hasWriteBreakpoint ? "\nWrite breakpoint active" : ""
                             );
                         }
 
@@ -1958,6 +1947,81 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                 ImGui::Separator();
 
+                //Memory write breakpoint
+
+                bool selectedHasWriteBreakpoint =
+                    hasMemoryWriteBreakpoint(breakpoints, selectedMemoryAddress);
+
+                if (selectedHasWriteBreakpoint) {
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Button,
+                        ImVec4(0.48f, 0.20f, 0.22f, 1.0f)
+                    );
+
+                    ImGui::PushStyleColor(
+                        ImGuiCol_ButtonHovered,
+                        ImVec4(0.60f, 0.25f, 0.28f, 1.0f)
+                    );
+                }
+                else {
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Button,
+                        ImVec4(0.20f, 0.16f, 0.27f, 1.0f)
+                    );
+
+                    ImGui::PushStyleColor(
+                        ImGuiCol_ButtonHovered,
+                        ImVec4(0.35f, 0.24f, 0.45f, 1.0f)
+                    );
+                }
+
+                if (ImGui::Button(
+                    selectedHasWriteBreakpoint
+                        ? "REMOVE WRITE BP"
+                        : "SET WRITE BP",
+                    ImVec2(-1.0f, 29.0f)
+                )) {
+                    if (selectedHasWriteBreakpoint) {
+                        removeMemoryWriteBreakpoint(
+                            breakpoints,
+                            selectedMemoryAddress
+                        );
+                    }
+                    else {
+                        addMemoryWriteBreakpoint(
+                            breakpoints,
+                            selectedMemoryAddress
+                        );
+                    }
+                }
+
+                ImGui::PopStyleColor(2);
+
+                if (selectedHasWriteBreakpoint) {
+                    ImGui::TextColored(
+                        ImVec4(1.0f, 0.55f, 0.55f, 1.0f),
+                        "WRITE BREAKPOINT ACTIVE"
+                    );
+                }
+                else {
+                    ImGui::TextDisabled("No write breakpoint");
+                }
+
+                ImGui::Separator();
+
+                if (memoryWriteBreakpointHit) {
+                    ImGui::TextColored(
+                        ImVec4(1.0f, 0.45f, 0.40f, 1.0f),
+                        "WRITE BREAKPOINT HIT"
+                    );
+
+                    ImGui::Text(
+                        "Address: %s",
+                        formatHex(memoryWriteBreakpointAddress, 3).c_str()
+                    );
+
+                    ImGui::Separator();
+                }
                 //Main byte value.
                 ImGui::TextDisabled("VALUE");
 
