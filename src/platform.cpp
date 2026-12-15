@@ -207,6 +207,8 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     static bool previousPCInitialized = false;
     static std::uint16_t previousPC = 0;
 
+    static bool scrollToSelectedAddress = false;
+
     bool scrollToCurrentPC = false;
 
     if (!previousPCInitialized) {
@@ -573,7 +575,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             if (ImGui::BeginTable(
                     "DisassemblyTable",
-                    4,
+                    5,
                     ImGuiTableFlags_Borders |
                     ImGuiTableFlags_RowBg |
                     ImGuiTableFlags_ScrollY |
@@ -597,7 +599,33 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     "INSTRUCTION", ImGuiTableColumnFlags_WidthStretch
                 );
 
+                ImGui::TableSetupColumn(
+                    "CONTROL FLOW",
+                    ImGuiTableColumnFlags_WidthFixed,
+                    210.0f
+                );
+
                 ImGui::TableHeadersRow();
+
+                auto inspectDestination = [&](std::uint16_t destination) {
+                    if (destination >= MEMORY_SIZE - 1) {
+                        return;
+                    }
+
+                    selectedAddress = destination;
+
+                    inspectionFollowsPC = false;
+                    inspectedPC = destination;
+
+                    inspectedOpcode = static_cast<std::uint16_t>(
+                        (cpu.memory[destination] << 8) |
+                        cpu.memory[destination + 1]
+                    );
+
+                    scrollToSelectedAddress =
+                        destination >= romStart &&
+                        static_cast<std::uint32_t>(destination) + 1 < romEnd;
+                };
 
                 for (std::uint32_t address = romStart;
                     address + 1 < romEnd;
@@ -714,6 +742,11 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         scrollToCurrentPC = false;
                     }
 
+                    if (scrollToSelectedAddress && isSelected) {
+                        ImGui::SetScrollHereY(0.5f);
+                        scrollToSelectedAddress = false;
+                    }
+
                     if (isSelected) {
                         ImGui::PopStyleColor();
                     }
@@ -725,6 +758,72 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     // 4. INSTRUCTION
                     ImGui::TableSetColumnIndex(3);
                     ImGui::Text("%s", instruction.c_str());
+
+                    // 5. CONTROL FLOW
+                    ImGui::TableSetColumnIndex(4);
+
+                    ControlFlowInfo flow =
+                        getControlFlow(opcode, currentAddress, cpu.quirks);
+
+                    ImGui::PushID(static_cast<int>(address));
+
+                    switch (flow.type) {
+
+                        case ControlFlowType::Jump:
+                            ImGui::TextDisabled("JP");
+                            ImGui::SameLine();
+
+                            if (ImGui::SmallButton(
+                                formatHex(flow.target, 3).c_str()
+                            )) {
+                                inspectDestination(flow.target);
+                            }
+                            break;
+
+                        case ControlFlowType::Call:
+                            ImGui::TextDisabled("CALL");
+                            ImGui::SameLine();
+
+                            if (ImGui::SmallButton(
+                                formatHex(flow.target, 3).c_str()
+                            )) {
+                                inspectDestination(flow.target);
+                            }
+                            break;
+
+                        case ControlFlowType::ConditionalSkip:
+                            ImGui::TextDisabled("NEXT");
+                            ImGui::SameLine();
+
+                            if (ImGui::SmallButton(
+                                formatHex(flow.nextAddress, 3).c_str()
+                            )) {
+                                inspectDestination(flow.nextAddress);
+                            }
+
+                            ImGui::SameLine();
+
+                            ImGui::TextDisabled("SKIP");
+                            ImGui::SameLine();
+
+                            if (ImGui::SmallButton(
+                                formatHex(flow.skipAddress, 3).c_str()
+                            )) {
+                                inspectDestination(flow.skipAddress);
+                            }
+                            break;
+
+                        case ControlFlowType::DynamicJump:
+                            ImGui::TextDisabled("DYNAMIC");
+                            break;
+
+                        default:
+                            ImGui::TextDisabled("-");
+                            break;
+                    }
+
+                    ImGui::PopID();
+                    
                 }
 
                 ImGui::EndTable();

@@ -55,6 +55,44 @@ void expectDisassembly(
               << "  Actual:   " << actual << "\n";
 }
 
+void expectControlFlow(
+    const char* testName,
+    std::uint16_t opcode,
+    std::uint16_t address,
+    ControlFlowType expectedType,
+    std::uint16_t expectedTarget,
+    std::uint16_t expectedNextAddress,
+    std::uint16_t expectedSkipAddress,
+    const Quirks& quirks
+) {
+    ++testsRun;
+
+    const ControlFlowInfo actual = getControlFlow(opcode, address, quirks);
+
+    if (actual.type == expectedType &&
+        static_cast<std::uint16_t>(actual.target) == expectedTarget &&
+        actual.nextAddress == expectedNextAddress &&
+        actual.skipAddress == expectedSkipAddress) {
+        return;
+    }
+
+    ++testsFailed;
+
+    std::cerr << "FAIL: " << testName
+              << " (opcode 0x"
+              << std::uppercase << std::hex
+              << std::setw(4) << std::setfill('0') << opcode
+              << std::dec << ")\n"
+              << "  Expected type: " << static_cast<int>(expectedType)
+              << ", target: 0x" << std::hex << expectedTarget
+              << ", next: 0x" << expectedNextAddress
+              << ", skip: 0x" << expectedSkipAddress << std::dec << "\n"
+              << "  Actual type:   " << static_cast<int>(actual.type)
+              << ", target: 0x" << std::hex << actual.target
+              << ", next: 0x" << actual.nextAddress
+              << ", skip: 0x" << actual.skipAddress << std::dec << "\n";
+}
+
 void runInstructionTests() {
     const Quirks quirks = makeBaseQuirks();
 
@@ -283,7 +321,143 @@ void runRegisterNotationTests() {
         }
     }
 }
+void runControlFlowTests() {
+    const Quirks quirks = makeBaseQuirks();
 
+    // Direct jumps.
+    expectControlFlow(
+        "JP has a direct destination",
+        0x1345, 0x0200,
+        ControlFlowType::Jump,
+        0x0345, 0, 0,
+        quirks
+    );
+
+    // Subroutine calls.
+    expectControlFlow(
+        "CALL has a direct destination",
+        0x2456, 0x0200,
+        ControlFlowType::Call,
+        0x0456, 0, 0,
+        quirks
+    );
+
+    // Immediate conditional skips.
+    expectControlFlow(
+        "SE immediate has two possible next addresses",
+        0x3105, 0x0200,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0202, 0x0204,
+        quirks
+    );
+
+    expectControlFlow(
+        "SNE immediate has two possible next addresses",
+        0x4105, 0x0300,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0302, 0x0304,
+        quirks
+    );
+
+    // Register conditional skips.
+    expectControlFlow(
+        "SE registers has two possible next addresses",
+        0x5120, 0x0400,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0402, 0x0404,
+        quirks
+    );
+
+    expectControlFlow(
+        "SNE registers has two possible next addresses",
+        0x9120, 0x0500,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0502, 0x0504,
+        quirks
+    );
+
+    // Key conditional skips.
+    expectControlFlow(
+        "SKP has two possible next addresses",
+        0xE19E, 0x0600,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0602, 0x0604,
+        quirks
+    );
+
+    expectControlFlow(
+        "SKNP has two possible next addresses",
+        0xE1A1, 0x0700,
+        ControlFlowType::ConditionalSkip,
+        0, 0x0702, 0x0704,
+        quirks
+    );
+
+    // Dynamic jump.
+    expectControlFlow(
+        "BNNN is a dynamic jump",
+        0xB234, 0x0800,
+        ControlFlowType::DynamicJump,
+        0, 0, 0,
+        quirks
+    );
+
+    // Dynamic jump with the V0 quirk.
+    {
+        Quirks v0Quirks = quirks;
+        v0Quirks.jumpUsesVX = false;
+
+        expectControlFlow(
+            "BNNN remains dynamic when using V0",
+            0xB234, 0x0800,
+            ControlFlowType::DynamicJump,
+            0, 0, 0,
+            v0Quirks
+        );
+    }
+
+    // Ordinary instructions.
+    expectControlFlow(
+        "LD immediate has no special control flow",
+        0x6105, 0x0200,
+        ControlFlowType::None,
+        0, 0, 0,
+        quirks
+    );
+
+    expectControlFlow(
+        "RET is not classified as a direct jump",
+        0x00EE, 0x0200,
+        ControlFlowType::None,
+        0, 0, 0,
+        quirks
+    );
+
+    // Invalid conditional skip encodings.
+    expectControlFlow(
+        "Invalid 5XYN is not a conditional skip",
+        0x5121, 0x0200,
+        ControlFlowType::None,
+        0, 0, 0,
+        quirks
+    );
+
+    expectControlFlow(
+        "Invalid 9XYN is not a conditional skip",
+        0x9121, 0x0200,
+        ControlFlowType::None,
+        0, 0, 0,
+        quirks
+    );
+
+    expectControlFlow(
+        "Invalid EXNN is not a conditional skip",
+        0xE100, 0x0200,
+        ControlFlowType::None,
+        0, 0, 0,
+        quirks
+    );
+}
 } // namespace
 
 int main() {
@@ -292,6 +466,7 @@ int main() {
     runQuirkTests();
     runFormattingTests();
     runRegisterNotationTests();
+    runControlFlowTests();
 
     if (testsFailed == 0) {
         std::cout << "All " << testsRun << " disassembler tests passed.\n";

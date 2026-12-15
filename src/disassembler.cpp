@@ -185,3 +185,68 @@ std::string disassemble(std::uint16_t opcode, const Quirks& quirks) {
 
     return out.str();
 }
+
+ControlFlowInfo getControlFlow(std::uint16_t opcode, std::uint16_t address, const Quirks&){
+    ControlFlowInfo info;
+
+    std::uint8_t family = (opcode & 0xF000) >> 12;
+    std::uint8_t N = opcode & 0x000F;
+    std::uint8_t NN = opcode & 0x00FF;
+
+    switch (family) {
+        // JP NNN
+        case 0x1:
+            info.type = ControlFlowType::Jump;
+            info.target = opcode & 0x0FFF;
+            break;
+
+        // CALL NNN
+        case 0x2:
+            info.type = ControlFlowType::Call;
+            info.target = opcode & 0x0FFF;
+            break;
+
+        // SE VX, NN
+        case 0x3:
+        // SNE VX, NN
+        case 0x4:
+            info.type = ControlFlowType::ConditionalSkip;
+            info.nextAddress = address + 2;
+            info.skipAddress = address + 4;
+            break;
+
+        // SE VX, VY
+        case 0x5:
+            if (N == 0) {
+                info.type = ControlFlowType::ConditionalSkip;
+                info.nextAddress = address + 2;
+                info.skipAddress = address + 4;
+            }
+            break;
+
+        // SNE VX, VY
+        case 0x9:
+            if (N == 0) {
+                info.type = ControlFlowType::ConditionalSkip;
+                info.nextAddress = address + 2;
+                info.skipAddress = address + 4;
+            }
+            break;
+
+        // JP V0/VX, NNN
+        case 0xB:
+            info.type = ControlFlowType::DynamicJump;
+            break;
+
+        // SKP VX / SKNP VX
+        case 0xE:
+            if (NN == 0x9E || NN == 0xA1) {
+                info.type = ControlFlowType::ConditionalSkip;
+                info.nextAddress = address + 2;
+                info.skipAddress = address + 4;
+            }
+            break;
+    }
+
+    return info;
+}
