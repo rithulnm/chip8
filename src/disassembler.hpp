@@ -19,7 +19,6 @@ struct ControlFlowInfo {
 
     std::uint16_t target = 0;
 
-    //possible next addresses for conditional skips.
     std::uint16_t nextAddress = 0;
     std::uint16_t skipAddress = 0;
 };

@@ -194,21 +194,21 @@ ControlFlowInfo getControlFlow(std::uint16_t opcode, std::uint16_t address, cons
     std::uint8_t NN = opcode & 0x00FF;
 
     switch (family) {
-        // JP NNN
+        //JP NNN
         case 0x1:
             info.type = ControlFlowType::Jump;
             info.target = opcode & 0x0FFF;
             break;
 
-        // CALL NNN
+        //CALL NNN
         case 0x2:
             info.type = ControlFlowType::Call;
             info.target = opcode & 0x0FFF;
             break;
 
-        // SE VX, NN
+        //SE VX, NN
         case 0x3:
-        // SNE VX, NN
+        //SNE VX, NN
         case 0x4:
             info.type = ControlFlowType::ConditionalSkip;
             info.nextAddress = address + 2;
@@ -238,7 +238,7 @@ ControlFlowInfo getControlFlow(std::uint16_t opcode, std::uint16_t address, cons
             info.type = ControlFlowType::DynamicJump;
             break;
 
-        // SKP VX / SKNP VX
+        // SKP VX/ SKNP VX
         case 0xE:
             if (NN == 0x9E || NN == 0xA1) {
                 info.type = ControlFlowType::ConditionalSkip;

@@ -115,7 +115,7 @@ bool executeInstruction(CPU& cpu){
                 cpu.pc = cpu.stack[--cpu.sp];
             }
             else {
-                // Ignore 0NNN instructions
+                //ignore 0NNN instructions
             }
             break;
         }

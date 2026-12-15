@@ -81,7 +81,7 @@ int main(int argc, char* argv[]) {
     }
 
     cpu.presetLabel = preset;
-    
+
     if (hasCustomSeed) {
         cpu.initialSeed = (customSeed == 0) ? 1u : customSeed;
         cpu.rng.reset(cpu.initialSeed);
@@ -236,7 +236,7 @@ int main(int argc, char* argv[]) {
                     if (skipBreakpointOnce && cpu.pc != breakpointAddress) {
                         skipBreakpointOnce = false;
                     }
-                    if (hasBreakpoint(breakpoints, cpu.pc)){
+                    if (breakpointMatches(breakpoints, cpu, cpu.pc)) {
                         bool resumeFromBP = skipBreakpointOnce && cpu.pc == breakpointAddress;
                         if (!resumeFromBP) {
                             isPaused = true;

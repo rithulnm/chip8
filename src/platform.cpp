@@ -242,6 +242,12 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
     static bool firstTabSelection = true;
 
+    static std::uint16_t editingBreakpointAddress = 0;
+    static int conditionRegisterIndex = 0;
+    static int conditionOperator = 0;
+    static char conditionValue[8] = "00";
+    static std::string conditionMessage;
+
     auto readWatchValue = [&](const WatchEntry& watch) -> std::uint16_t {
         if (watch.type == WatchType::Memory) {
             return cpu.memory[watch.index];
@@ -279,9 +285,9 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     auto addWatch = [&]() {
         std::string input = watchInput;
 
-        for (char& character : input) {
-            character = static_cast<char>(
-                std::toupper(static_cast<unsigned char>(character))
+        for (char& c : input) {
+            c = static_cast<char>(
+                std::toupper(static_cast<unsigned char>(c))
             );
         }
 
@@ -356,8 +362,8 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         }
 
         //for duplis 
-        for (const auto& existing : watches) {
-            if (existing.label == watch.label) {
+        for (const auto& exist : watches) {
+            if (exist.label == watch.label) {
                 watchMessage = "This expression is already being watched.";
                 return false;
             }
@@ -385,13 +391,11 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         previousPC = cpu.pc;
     }
 
-    // Follow the execution PC unless the user chooses to inspect a different instruction.
     if (!inspectionInitialized || inspectionFollowsPC) {
         inspectedPC = cpu.pc;
         inspectionInitialized = true;
     }
 
-    // Detect forward and reverse execution.
     if (!historyCursorInitialized) {
         previousHistoryCursor = history.cursor;
         historyCursorInitialized = true;
@@ -400,7 +404,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
         const StepRecord* changedRecord = nullptr;
 
-        // Step Forward: the record immediately before the new cursor.
+        //SF
         if (history.cursor > previousHistoryCursor &&
             history.cursor > 0 &&
             history.cursor <= history.records.size()) {
@@ -408,7 +412,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             changedRecord = &history.records[history.cursor - 1];
         }
 
-        // Step Back: the record at the new cursor was just undone.
+        //SB
         else if (history.cursor < previousHistoryCursor &&
                 history.cursor < history.records.size()) {
 
@@ -442,7 +446,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         previousHistoryCursor = history.cursor;
     }
 
-    // Remove expired highlights.
     Uint32 now = SDL_GetTicks();
 
     memoryHighlights.erase(
@@ -456,7 +459,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         memoryHighlights.end()
     );
 
-    // Read the opcode at the inspected address.
     if (inspectedPC < MEMORY_SIZE - 1) {
         inspectedOpcode = static_cast<std::uint16_t>(
             (cpu.memory[inspectedPC] << 8) |
@@ -480,7 +482,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoSavedSettings;
 
-    // 1. HEADER
+    //HEADER
     ImGui::SetNextWindowPos(ImVec2(12, 12));
     ImGui::SetNextWindowSize(ImVec2(1256, 42));
 
@@ -518,7 +520,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    // 2. CHIP-8 DISPLAY PANEL
+    //CHIP-8 DISPLAY PANEL
     ImGui::SetNextWindowPos(ImVec2(12, 64));
     ImGui::SetNextWindowSize(ImVec2(760, 408));
 
@@ -576,7 +578,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    // 3. CURRENT INSTRUCTION
+    //CURRENT INSTRUCTION
     ImGui::SetNextWindowPos(ImVec2(782, 64));
     ImGui::SetNextWindowSize(ImVec2(486, 92));
 
@@ -659,7 +661,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    // 4. REGISTERS
+    //REGISTERS
     ImGui::SetNextWindowPos(ImVec2(782, 164));
     ImGui::SetNextWindowSize(ImVec2(486, 216));
 
@@ -712,7 +714,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    // 5. TIMERS AND STACK
+    //TIMERS AND STACK
     ImGui::SetNextWindowPos(ImVec2(782, 388));
     ImGui::SetNextWindowSize(ImVec2(486, 84));
 
@@ -724,7 +726,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         ImGuiTableFlags_SizingStretchSame
     )) {
 
-        // HEADINGS
+        //HEADINGS
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
@@ -739,7 +741,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             "STACK"
         );
 
-        // SEPARATORS
+        //SEPARATORS
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
@@ -748,7 +750,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         ImGui::TableNextColumn();
         ImGui::Separator();
 
-        // VALUES
+        //VALUES
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
@@ -790,7 +792,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    //6. Bottom WorkSpace
+    //Bottom WorkSpace
     ImGui::SetNextWindowPos(ImVec2(12, 480));
     ImGui::SetNextWindowSize(ImVec2(1256, 222));
 
@@ -1027,7 +1029,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                     ImGui::TableNextRow();
 
-                    // Highlight the actual execution PC.
                     if (isCurrentPC) {
                         ImGui::TableSetBgColor(
                             ImGuiTableBgTarget_RowBg0,
@@ -1035,60 +1036,224 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         );
                     }
 
-                    // 1. BREAKPOINT GUTTER
-                    ImGui::TableSetColumnIndex(0);
-                    ImGui::PushID(static_cast<int>(address));
+                    
+                // BREAKPOINT GUTTER
+                ImGui::TableSetColumnIndex(0);
+                ImGui::PushID(static_cast<int>(address));
 
-                    ImVec2 cursor = ImGui::GetCursorScreenPos();
-                    float radius = 5.0f;
+                const BPCondition* existingCondition = nullptr;
 
-                    ImGui::InvisibleButton(
-                        "Breakpoint",
-                        ImVec2(28.0f, ImGui::GetTextLineHeight())
+                for (const auto& condition : breakpoints.conditions) {
+                    if (condition.address == currentAddress) {
+                        existingCondition = &condition;
+                        break;
+                    }
+                }
+
+                const bool hasCondition = existingCondition != nullptr;
+
+                ImVec2 cursor = ImGui::GetCursorScreenPos();
+                float radius = 5.0f;
+
+                ImGui::InvisibleButton(
+                    "Breakpoint",
+                    ImVec2(28.0f, ImGui::GetTextLineHeight())
+                );
+
+                ImVec2 center(
+                    cursor.x + 14.0f,
+                    cursor.y + ImGui::GetTextLineHeight() * 0.5f
+                );
+
+                ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                if (hasBP) {
+                    drawList->AddCircleFilled(
+                        center,
+                        radius,
+                        hasCondition
+                            ? IM_COL32(255, 165, 65, 255)
+                            : IM_COL32(255, 65, 75, 255)
                     );
-
-                    ImVec2 center(
-                        cursor.x + 14.0f,
-                        cursor.y + ImGui::GetTextLineHeight() * 0.5f
+                }
+                else {
+                    drawList->AddCircle(
+                        center,
+                        radius,
+                        IM_COL32(125, 125, 145, 180),
+                        0,
+                        1.5f
                     );
+                }
 
-                    ImDrawList* drawList = ImGui::GetWindowDrawList();
-
-                    if (hasBP) {
-                        drawList->AddCircleFilled(
-                            center,
-                            radius,
-                            IM_COL32(255, 65, 75, 255)
+                if (ImGui::IsItemHovered()) {
+                    if (!hasBP) {
+                        ImGui::SetTooltip(
+                            "Add breakpoint\nRight-click to configure"
+                        );
+                    }
+                    else if (hasCondition) {
+                        ImGui::SetTooltip(
+                            "Conditional breakpoint at %s\nRight-click to edit condition",
+                            formatHex(currentAddress, 3).c_str()
                         );
                     }
                     else {
-                        drawList->AddCircle(
-                            center,
-                            radius,
-                            IM_COL32(125, 125, 145, 180),
-                            0,
-                            1.5f
-                        );
-                    }
-
-                    if (ImGui::IsItemHovered()) {
                         ImGui::SetTooltip(
-                            hasBP ? "Remove breakpoint" : "Add breakpoint"
+                            "Unconditional breakpoint at %s\nRight-click to configure condition",
+                            formatHex(currentAddress, 3).c_str()
+                        );
+                    }
+                }
+
+                // Left-click: add or remove breakpoint.
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                    if (hasBP) {
+                        removeBreakpoint(breakpoints, currentAddress);
+                    }
+                    else {
+                        addBreakpoint(breakpoints, currentAddress);
+                    }
+                }
+
+                // Right-click: open condition editor.
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+
+                    if (!hasBP) {
+                        addBreakpoint(breakpoints, currentAddress);
+                    }
+
+                    editingBreakpointAddress = currentAddress;
+                    conditionMessage.clear();
+
+                    conditionRegisterIndex = 0;
+                    conditionOperator = 0;
+                    std::snprintf(conditionValue, sizeof(conditionValue), "00");
+
+                    for (const auto& condition : breakpoints.conditions) {
+                        if (condition.address == currentAddress) {
+                            conditionRegisterIndex = condition.registerIndex;
+                            conditionOperator = static_cast<int>(condition.operation);
+
+                            std::snprintf(
+                                conditionValue,
+                                sizeof(conditionValue),
+                                "%X",
+                                condition.value
+                            );
+
+                            break;
+                        }
+                    }
+
+                    ImGui::OpenPopup("BreakpointCondition");
+                }
+
+                // CONDITION EDITOR
+                if (ImGui::BeginPopup("BreakpointCondition")) {
+
+                    ImGui::Text(
+                        "BREAKPOINT  %s",
+                        formatHex(editingBreakpointAddress, 3).c_str()
+                    );
+
+                    ImGui::Separator();
+
+                    static const char* registerNames[] = {
+                        "V0", "V1", "V2", "V3",
+                        "V4", "V5", "V6", "V7",
+                        "V8", "V9", "VA", "VB",
+                        "VC", "VD", "VE", "VF",
+                        "I", "PC", "SP", "DT", "ST"
+                    };
+
+                    static const char* operatorNames[] = {
+                        "==", "!=", "<", ">", "<=", ">="
+                    };
+
+                    ImGui::SetNextItemWidth(150.0f);
+
+                    ImGui::Combo(
+                        "Register",
+                        &conditionRegisterIndex,
+                        registerNames,
+                        IM_ARRAYSIZE(registerNames)
+                    );
+
+                    ImGui::SetNextItemWidth(150.0f);
+
+                    ImGui::Combo(
+                        "Operator",
+                        &conditionOperator,
+                        operatorNames,
+                        IM_ARRAYSIZE(operatorNames)
+                    );
+
+                    ImGui::SetNextItemWidth(150.0f);
+
+                    ImGui::InputText(
+                        "Value (hex)",
+                        conditionValue,
+                        sizeof(conditionValue)
+                    );
+
+                    if (!conditionMessage.empty()) {
+                        ImGui::TextColored(
+                            ImVec4(1.0f, 0.35f, 0.35f, 1.0f),
+                            "%s",
+                            conditionMessage.c_str()
                         );
                     }
 
-                    if (ImGui::IsItemClicked()) {
-                        if (hasBP) {
-                            removeBreakpoint(breakpoints, currentAddress);
+                    ImGui::Separator();
+
+                    if (ImGui::Button("Apply", ImVec2(90.0f, 0.0f))) {
+
+                        char* end = nullptr;
+
+                        unsigned long value = std::strtoul(
+                            conditionValue,
+                            &end,
+                            16
+                        );
+
+                        if (end == conditionValue ||
+                            *end != '\0' ||
+                            value > 0xFFFF) {
+
+                            conditionMessage = "Enter a valid 16-bit hexadecimal value.";
                         }
                         else {
-                            addBreakpoint(breakpoints, currentAddress);
+                            setBreakpointCondition(
+                                breakpoints,
+                                editingBreakpointAddress,
+                                static_cast<std::uint8_t>(conditionRegisterIndex),
+                                static_cast<ConditionOperator>(conditionOperator),
+                                static_cast<std::uint16_t>(value)
+                            );
+
+                            ImGui::CloseCurrentPopup();
                         }
                     }
 
-                    ImGui::PopID();
+                    ImGui::SameLine();
 
-                    // 2. ADDRESS / SELECTION
+                    if (ImGui::Button("Clear", ImVec2(90.0f, 0.0f))) {
+                        clearBreakpointCondition(
+                            breakpoints,
+                            editingBreakpointAddress
+                        );
+
+                        ImGui::CloseCurrentPopup();
+                    }
+
+                    ImGui::EndPopup();
+                }
+
+                ImGui::PopID();
+
+
+                    //ADDRESS / SELECTION
                     ImGui::TableSetColumnIndex(1);
 
                     std::string addressText = formatHex(address, 3);
@@ -1134,17 +1299,16 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         ImGui::PopStyleColor();
                     }
 
-                    // 3. OPCODE
+                    //OPCODE
                     ImGui::TableSetColumnIndex(2);
                     ImGui::Text("%s", formatHex(opcode, 4).c_str());
 
-                    // 4. INSTRUCTION
+                    //INSTRUCTION
                     ImGui::TableSetColumnIndex(3);
 
                     ImVec4 instructionColor = ImVec4(0.85f, 0.85f, 0.90f, 1.0f);
 
                     if (opcode == 0x00EE) {
-                        // Return
                         instructionColor = ImVec4(0.40f, 0.85f, 0.60f, 1.0f);
                     }
                     else {
@@ -1177,7 +1341,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         instruction.c_str()
                     );
 
-                    // 5. CONTROL FLOW
+                    //CONTROL FLOW
                     ImGui::TableSetColumnIndex(4);
 
                     ImGui::PushID(static_cast<int>(address));
@@ -1250,7 +1414,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
 
         if (ImGui::BeginTabItem("Registers")) {
-            // 1. GENERAL REGISTERS
+            //GENERAL REGISTERS
             ImGui::Text("General Registers");
 
             if (ImGui::BeginTable(
@@ -1283,7 +1447,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::Separator();
 
-            // 2. SPECIAL REGISTERS
+            //SPECIAL REGISTERS
             ImGui::Text("Special Registers");
 
             if (ImGui::BeginTable(
@@ -1312,7 +1476,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::Separator();
 
-            // 3. TIMERS
+            //TIMERS
             ImGui::Text("Timers");
 
             if (ImGui::BeginTable(
@@ -1335,7 +1499,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::Separator();
 
-            // 4. STACK
+            //STACK
             ImGui::Text("Stack");
 
             ImGui::TextDisabled(
@@ -1418,7 +1582,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             static int memoryView = 0;
             bool jumpToSelection = false;
 
-            // Draw a toolbar button, with a distinct active state.
             auto drawToolbarButton = [&](const char* label, float width, bool active, int view) {
                 ImGui::PushStyleVar(
                     ImGuiStyleVar_FrameBorderSize,
@@ -1482,7 +1645,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                 ImGui::Dummy(ImVec2(textSize.x, 29.0f));
             };
 
-            // MEMORY VIEW
+            //MEMORY VIEW
             
             drawToolbarLabel("VIEW");
             ImGui::SameLine(55);
@@ -1495,7 +1658,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             drawToolbarButton("Interpreter", 105.0f, memoryView == 2, 2);
 
-            // Navigation
+            //navigation
             ImGui::SameLine(0, 18);
             ImGui::TextDisabled("|");
             ImGui::SameLine(0, 15);
@@ -1515,7 +1678,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                 jumpToSelection = true;
             }
 
-            // Determine visible memory range.
+            //memory range vis
             std::uint32_t viewStart = 0;
             std::uint32_t viewEnd = MEMORY_SIZE;
 
@@ -1532,7 +1695,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                 viewEnd = PROGRAM_START;
             }
 
-            // Keep selection inside the current view.
             if (viewEnd > viewStart) {
                 if (selectedMemoryAddress < viewStart ||
                     selectedMemoryAddress >= viewEnd) {
@@ -1546,7 +1708,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::Separator();
 
-            // MEMORY GRID
+            //Memory grid
             float availableWidth = ImGui::GetContentRegionAvail().x;
             float gridWidth = availableWidth * 0.78f;
 
@@ -1605,7 +1767,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                     ImGui::TableNextRow();
 
-                    // ADDRESS COLUMN
+                    //Address column
                     ImGui::TableSetColumnIndex(0);
 
                     ImGui::TextColored(
@@ -1614,7 +1776,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         formatHex(row, 3).c_str()
                     );
 
-                    // HEX COLUMNS
+                    //Hex columns
                     for (int column = 0; column < 16; column++) {
 
                         std::uint32_t address = row + column;
@@ -1640,7 +1802,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         bool isI =
                             currentAddress == cpu.I;
 
-                        // Check whether this byte was recently modified.
                         float changeAlpha = 0.0f;
 
                         for (const auto& highlight : memoryHighlights) {
@@ -1749,7 +1910,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::SameLine(0, 10);
 
-            // SELECTED BYTE INSPECTOR
+            //Selected Byte Inspector
             ImGui::BeginChild(
                 "MemoryInspectorPanel",
                 ImVec2(0, 0),
@@ -1781,7 +1942,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     }
                 }
 
-                // Inspector heading.
+                //Inspector heading.
                 ImGui::TextColored(
                     ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
                     "SELECTED BYTE"
@@ -1797,7 +1958,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                 ImGui::Separator();
 
-                // Main byte value.
+                //Main byte value.
                 ImGui::TextDisabled("VALUE");
 
                 ImGui::SameLine(75);
@@ -1810,7 +1971,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
                 ImGui::Separator();
 
-                // Byte properties.
+                //Byte ppt
                 ImGui::PushStyleVar(
                     ImGuiStyleVar_CellPadding,
                     ImVec2(8.0f, 5.0f)
@@ -1835,7 +1996,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         ImGuiTableColumnFlags_WidthStretch
                     );
 
-                    // DECIMAL
+                    //Dec
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
@@ -1844,7 +2005,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     ImGui::TableNextColumn();
                     ImGui::Text("%u", static_cast<unsigned>(value));
 
-                    // BINARY
+                    //Bin
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
@@ -1853,7 +2014,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     ImGui::TableNextColumn();
                     ImGui::Text("%s", binaryText);
 
-                    // CHARACTER
+                    //Character
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
@@ -1862,7 +2023,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                     ImGui::TableNextColumn();
                     ImGui::Text("'%c'", character);
 
-                    // BITS SET
+                    //Bitset column
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
@@ -1877,7 +2038,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                 ImGui::PopStyleVar();
             }
 
-            ImGui::EndChild(); // MemoryInspectorPanel
+            ImGui::EndChild(); //MemoryInspectorPanel
 
             ImGui::EndTabItem();
         }
@@ -1888,7 +2049,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::End();
 
 
-    // 7. EXECUTION CONTROL BAR
+    //Exe control bar
     ImGui::SetNextWindowPos(ImVec2(12, 710));
     ImGui::SetNextWindowSize(ImVec2(1256, 72));
 
@@ -1998,8 +2159,7 @@ bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPause
             return false;
         }
 
-        // Check whether ImGui currently wants keyboard input.
-        bool captureKeyboard = ImGui::GetIO().WantTextInput;
+        bool captureKeyboard = ImGui::GetIO().WantTextInput;//checking input req
 
         if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
 

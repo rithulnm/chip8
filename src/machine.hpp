@@ -15,9 +15,28 @@ struct byteChange {
     std::uint8_t after = 0;
 };
 
-struct Breakpoints{
-    std::vector<std::uint16_t> addresses;
+
+enum class ConditionOperator {
+    Equal,
+    NotEqual,
+    Less,
+    Greater,
+    LessEqual,
+    GreaterEqual
 };
+
+struct BPCondition {
+    std::uint16_t address = 0;
+    std::uint8_t registerIndex = 0;
+    ConditionOperator operation = ConditionOperator::Equal;
+    std::uint16_t value = 0;
+};
+
+struct Breakpoints {
+    std::vector<std::uint16_t> addresses;
+    std::vector<BPCondition> conditions;
+};
+
 
 struct StepRecord {
     std::vector<byteChange> changes;
@@ -48,3 +67,10 @@ bool stepForward(CPU& cpu, inputSample& sample, History& history);
 void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
 void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
 bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address);
+
+void setBreakpointCondition(Breakpoints& breakpoints, std::uint16_t address, std::uint8_t registerIndex, 
+    ConditionOperator operation, std::uint16_t value);
+
+void clearBreakpointCondition( Breakpoints& breakpoints, std::uint16_t address);
+
+bool breakpointMatches( const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t address);

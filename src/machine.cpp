@@ -344,6 +344,8 @@ void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
 }
 
 void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
+    clearBreakpointCondition(breakpoints, address);
+
     for (std::size_t i = 0; i < breakpoints.addresses.size(); i++) {
         if (breakpoints.addresses[i] == address) {
             breakpoints.addresses.erase(breakpoints.addresses.begin() + i);
@@ -359,4 +361,90 @@ bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
         }
     }
     return false;
+}
+
+
+void setBreakpointCondition(
+    Breakpoints& breakpoints,
+    std::uint16_t address,
+    std::uint8_t registerIndex,
+    ConditionOperator operation,
+    std::uint16_t value
+) {
+    if (!hasBreakpoint(breakpoints, address)) {
+        addBreakpoint(breakpoints, address);
+    }
+
+    clearBreakpointCondition(breakpoints, address);
+
+    BPCondition condition{};
+    condition.address = address;
+    condition.registerIndex = registerIndex;
+    condition.operation = operation;
+    condition.value = value;
+
+    breakpoints.conditions.push_back(condition);
+}
+
+void clearBreakpointCondition(
+    Breakpoints& breakpoints,
+    std::uint16_t address
+) {
+    for (std::size_t i = 0; i < breakpoints.conditions.size(); i++) {
+        if (breakpoints.conditions[i].address == address) {
+            breakpoints.conditions.erase(
+                breakpoints.conditions.begin() + i
+            );
+            return;
+        }
+    }
+}
+
+bool breakpointMatches(
+    const Breakpoints& breakpoints,
+    const CPU& cpu,
+    std::uint16_t address
+) {
+    if (!hasBreakpoint(breakpoints, address)) {
+        return false;
+    }
+
+    for (const auto& condition : breakpoints.conditions) {
+        if (condition.address != address) {
+            continue;
+        }
+
+        std::uint16_t registerValue = 0;
+
+        if (condition.registerIndex < 16) {
+            registerValue = cpu.V[condition.registerIndex];
+        }
+        else {
+            switch (condition.registerIndex) {
+                case 16: registerValue = cpu.I; break;
+                case 17: registerValue = cpu.pc; break;
+                case 18: registerValue = cpu.sp; break;
+                case 19: registerValue = cpu.delayTimer; break;
+                case 20: registerValue = cpu.soundTimer; break;
+                default: return false;
+            }
+        }
+
+        switch (condition.operation) {
+            case ConditionOperator::Equal:
+                return registerValue == condition.value;
+            case ConditionOperator::NotEqual:
+                return registerValue != condition.value;
+            case ConditionOperator::Less:
+                return registerValue < condition.value;
+            case ConditionOperator::Greater:
+                return registerValue > condition.value;
+            case ConditionOperator::LessEqual:
+                return registerValue <= condition.value;
+            case ConditionOperator::GreaterEqual:
+                return registerValue >= condition.value;
+        }
+    }
+
+    return true;
 }
