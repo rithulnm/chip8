@@ -13,6 +13,9 @@
 #include <sstream>
 #include <cstdio>
 #include <cctype>
+#include <algorithm>
+#include <string>
+#include <cstdlib>
 
 int getKey(SDL_Keycode key) {
     switch (key) {
@@ -199,8 +202,27 @@ static std::string formatHex(std::uint32_t value, int width)
 constexpr float DISPLAY_SCALE = 11.0f;
 
 void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& history, std::uint16_t& selectedAddress, std::uint16_t& selectedMemoryAddress, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested, int& instructionsPerSecond) {
+    enum class WatchType {
+        Register,
+        Memory
+    };
+
+    struct WatchEntry {
+        std::string label;
+        WatchType type;
+        std::uint16_t index;
+        std::uint16_t value = 0;
+        std::uint16_t previousValue = 0;
+        Uint32 changedAt = 0;
+        bool initialized = false;
+    };
+
+    static std::vector<WatchEntry> watches;
+    static char watchInput[16] = "";
+    static std::string watchMessage;
+
     static bool inspectionInitialized = false;
-    static bool inspectionFollowsPC = true;
+    static bool inspectionFollowsPC = false;
     static std::uint16_t inspectedPC = 0;
     static std::uint16_t inspectedOpcode = 0;
 
@@ -208,6 +230,146 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     static std::uint16_t previousPC = 0;
 
     static bool scrollToSelectedAddress = false;
+
+    struct MemoryHighlight {
+        std::uint16_t address;
+        Uint32 startTime;
+    };
+
+    static std::vector<MemoryHighlight> memoryHighlights;
+    static std::size_t previousHistoryCursor = history.cursor;
+    static bool historyCursorInitialized = false;
+
+    static bool firstTabSelection = true;
+
+    auto readWatchValue = [&](const WatchEntry& watch) -> std::uint16_t {
+        if (watch.type == WatchType::Memory) {
+            return cpu.memory[watch.index];
+        }
+
+        switch (watch.index) {
+            case 0: return cpu.V[0];
+            case 1: return cpu.V[1];
+            case 2: return cpu.V[2];
+            case 3: return cpu.V[3];
+            case 4: return cpu.V[4];
+            case 5: return cpu.V[5];
+            case 6: return cpu.V[6];
+            case 7: return cpu.V[7];
+            case 8: return cpu.V[8];
+            case 9: return cpu.V[9];
+            case 10: return cpu.V[10];
+            case 11: return cpu.V[11];
+            case 12: return cpu.V[12];
+            case 13: return cpu.V[13];
+            case 14: return cpu.V[14];
+            case 15: return cpu.V[15];
+
+            case 16: return cpu.I;
+            case 17: return cpu.pc;
+            case 18: return cpu.sp;
+            case 19: return cpu.delayTimer;
+            case 20: return cpu.soundTimer;
+
+            default: return 0;
+        }
+    };
+
+    
+    auto addWatch = [&]() {
+        std::string input = watchInput;
+
+        for (char& character : input) {
+            character = static_cast<char>(
+                std::toupper(static_cast<unsigned char>(character))
+            );
+        }
+
+        WatchEntry watch{};
+
+        if (input == "I") {
+            watch.label = "I";
+            watch.type = WatchType::Register;
+            watch.index = 16;
+        }
+        else if (input == "PC") {
+            watch.label = "PC";
+            watch.type = WatchType::Register;
+            watch.index = 17;
+        }
+        else if (input == "SP") {
+            watch.label = "SP";
+            watch.type = WatchType::Register;
+            watch.index = 18;
+        }
+        else if (input == "DT") {
+            watch.label = "DT";
+            watch.type = WatchType::Register;
+            watch.index = 19;
+        }
+        else if (input == "ST") {
+            watch.label = "ST";
+            watch.type = WatchType::Register;
+            watch.index = 20;
+        }
+        else if (input.size() == 2 &&
+                input[0] == 'V' &&
+                std::isxdigit(static_cast<unsigned char>(input[1]))) {
+
+            int registerIndex = std::isdigit(
+                static_cast<unsigned char>(input[1])
+            )
+                ? input[1] - '0'
+                : input[1] - 'A' + 10;
+
+            watch.label = input;
+            watch.type = WatchType::Register;
+            watch.index = static_cast<std::uint16_t>(registerIndex);
+        }
+        else if (input.size() > 2 &&
+                input[0] == '0' &&
+                input[1] == 'X') {
+
+            char* end = nullptr;
+
+            unsigned long address = std::strtoul(
+                input.c_str() + 2,
+                &end,
+                16
+            );
+
+            if (end == input.c_str() + 2 ||
+                *end != '\0' ||
+                address >= MEMORY_SIZE) {
+                watchMessage = "Invalid memory address.";
+                return false;
+            }
+
+            watch.label = "MEM[" + formatHex(address, 3) + "]";
+            watch.type = WatchType::Memory;
+            watch.index = static_cast<std::uint16_t>(address);
+        }
+        else {
+            watchMessage =
+                "Invalid expression. Use V0-VF, I, PC, SP, DT, ST or 0x000-0xFFF.";
+            return false;
+        }
+
+        //for duplis 
+        for (const auto& existing : watches) {
+            if (existing.label == watch.label) {
+                watchMessage = "This expression is already being watched.";
+                return false;
+            }
+        }
+
+        watches.push_back(watch);
+        watchInput[0] = '\0';
+        watchMessage.clear();
+
+        return true;
+    };
+
 
     bool scrollToCurrentPC = false;
 
@@ -228,6 +390,71 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         inspectedPC = cpu.pc;
         inspectionInitialized = true;
     }
+
+    // Detect forward and reverse execution.
+    if (!historyCursorInitialized) {
+        previousHistoryCursor = history.cursor;
+        historyCursorInitialized = true;
+    }
+    else if (history.cursor != previousHistoryCursor) {
+
+        const StepRecord* changedRecord = nullptr;
+
+        // Step Forward: the record immediately before the new cursor.
+        if (history.cursor > previousHistoryCursor &&
+            history.cursor > 0 &&
+            history.cursor <= history.records.size()) {
+
+            changedRecord = &history.records[history.cursor - 1];
+        }
+
+        // Step Back: the record at the new cursor was just undone.
+        else if (history.cursor < previousHistoryCursor &&
+                history.cursor < history.records.size()) {
+
+            changedRecord = &history.records[history.cursor];
+        }
+
+        if (changedRecord) {
+            Uint32 now = SDL_GetTicks();
+
+            for (const auto& change : changedRecord->changes) {
+
+                bool alreadyHighlighted = false;
+
+                for (auto& highlight : memoryHighlights) {
+                    if (highlight.address == change.index) {
+                        highlight.startTime = now;
+                        alreadyHighlighted = true;
+                        break;
+                    }
+                }
+
+                if (!alreadyHighlighted) {
+                    memoryHighlights.push_back({
+                        change.index,
+                        now
+                    });
+                }
+            }
+        }
+
+        previousHistoryCursor = history.cursor;
+    }
+
+    // Remove expired highlights.
+    Uint32 now = SDL_GetTicks();
+
+    memoryHighlights.erase(
+        std::remove_if(
+            memoryHighlights.begin(),
+            memoryHighlights.end(),
+            [now](const MemoryHighlight& highlight) {
+                return now - highlight.startTime >= 800;
+            }
+        ),
+        memoryHighlights.end()
+    );
 
     // Read the opcode at the inspected address.
     if (inspectedPC < MEMORY_SIZE - 1) {
@@ -363,8 +590,14 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::SameLine();
     ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 100.0f);
 
-    if (ImGui::SmallButton("Follow PC")) {
-        inspectionFollowsPC = true;
+    if (ImGui::SmallButton(
+        inspectionFollowsPC ? "Unfollow PC" : "Follow PC"
+    )) {
+        inspectionFollowsPC = !inspectionFollowsPC;
+
+        if (inspectionFollowsPC) {
+            inspectedPC = cpu.pc;
+        }
     }
 
     ImGui::Separator();
@@ -563,9 +796,152 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
     ImGui::Begin("Workspace", nullptr, panelFlags);
 
-    if (ImGui::BeginTabBar("DebuggerTabs")) {
+    if (ImGui::BeginTabBar("DebuggerTabs", ImGuiTabBarFlags_None)) {
 
-        if (ImGui::BeginTabItem("Disassembly")) {
+        if (ImGui::BeginTabItem("Watch")) {
+            ImGui::TextColored(
+                ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+                "WATCH EXPRESSIONS"
+            );
+
+            ImGui::SameLine();
+
+            ImGui::TextDisabled(
+                "(V0-VF, I, PC, SP, DT, ST, 0x300)"
+            );
+
+            ImGui::Separator();
+
+            ImGui::SetNextItemWidth(180.0f);
+
+            if (ImGui::InputText(
+                "##WatchInput",
+                watchInput,
+                sizeof(watchInput)
+            )) {
+                watchMessage.clear();
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("Add Watch")) {
+                addWatch();
+            }
+
+            if (!watchMessage.empty()) {
+                ImGui::TextColored(
+                    ImVec4(1.0f, 0.35f, 0.35f, 1.0f),
+                    "%s",
+                    watchMessage.c_str()
+                );
+            }
+
+            ImGui::Separator();
+
+            if (ImGui::BeginTable(
+                "WatchTable",
+                4,
+                ImGuiTableFlags_Borders |
+                ImGuiTableFlags_RowBg |
+                ImGuiTableFlags_SizingStretchProp
+            )) {
+
+                ImGui::TableSetupColumn("EXPRESSION");
+                ImGui::TableSetupColumn("VALUE");
+                ImGui::TableSetupColumn("PREVIOUS");
+                ImGui::TableSetupColumn("ACTION");
+
+                ImGui::TableHeadersRow();
+
+                Uint32 now = SDL_GetTicks();
+
+                for (int i = 0; i < static_cast<int>(watches.size()); i++) {
+
+                    WatchEntry& watch = watches[i];
+
+                    std::uint16_t currentValue = readWatchValue(watch);
+
+                    if (!watch.initialized) {
+                        watch.value = currentValue;
+                        watch.previousValue = currentValue;
+                        watch.initialized = true;
+                    }
+                    else if (currentValue != watch.value) {
+                        watch.previousValue = watch.value;
+                        watch.value = currentValue;
+                        watch.changedAt = now;
+                    }
+
+                    bool recentlyChanged =
+                        watch.changedAt != 0 &&
+                        now - watch.changedAt < 800;
+
+                    ImGui::TableNextRow();
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%s", watch.label.c_str());
+
+                    ImGui::TableNextColumn();
+
+                    if (recentlyChanged) {
+                        ImGui::TextColored(
+                            ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
+                            "%s",
+                            formatHex(watch.value, watch.type == WatchType::Memory ||
+                                watch.index <= 15 || watch.index == 19 ||
+                                watch.index == 20 ? 2 : 3).c_str()
+                        );
+                    }
+                    else {
+                        ImGui::Text(
+                            "%s",
+                            formatHex(watch.value, watch.type == WatchType::Memory ||
+                                watch.index <= 15 || watch.index == 19 ||
+                                watch.index == 20 ? 2 : 3).c_str()
+                        );
+                    }
+
+                    ImGui::TableNextColumn();
+
+                    ImGui::Text(
+                        "%s",
+                        formatHex(
+                            watch.previousValue,
+                            watch.type == WatchType::Memory ||
+                                watch.index <= 15 || watch.index == 19 ||
+                                watch.index == 20 ? 2 : 3
+                        ).c_str()
+                    );
+
+                    ImGui::TableNextColumn();
+
+                    ImGui::PushID(i);
+
+                    if (ImGui::SmallButton("Remove")) {
+                        watches.erase(watches.begin() + i);
+                        ImGui::PopID();
+                        break;
+                    }
+
+                    ImGui::PopID();
+                }
+
+                ImGui::EndTable();
+            }
+
+            if (watches.empty()) {
+                ImGui::TextDisabled(
+                    "No watch expressions yet. Add a register or memory address above."
+                );
+            }
+
+            ImGui::EndTabItem();
+        }
+
+        bool selectDisassembly = firstTabSelection;
+        firstTabSelection = false;
+
+        if (ImGui::BeginTabItem("Disassembly", nullptr, selectDisassembly ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)){
 
             ImGui::BeginChild("DisassemblyList", ImVec2(0, 0), false);
 
@@ -1264,7 +1640,28 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
                         bool isI =
                             currentAddress == cpu.I;
 
+                        // Check whether this byte was recently modified.
+                        float changeAlpha = 0.0f;
+
+                        for (const auto& highlight : memoryHighlights) {
+                            if (highlight.address == currentAddress) {
+                                Uint32 elapsed = SDL_GetTicks() - highlight.startTime;
+
+                                if (elapsed < 800) {
+                                    changeAlpha = 130.0f * (1.0f - elapsed / 800.0f);
+                                }
+
+                                break;
+                            }
+                        }
                         ImGui::PushID(static_cast<int>(address));
+
+                        if (changeAlpha > 0.0f) {
+                            ImGui::TableSetBgColor(
+                                ImGuiTableBgTarget_CellBg,
+                                IM_COL32(45, 190, 155, static_cast<int>(changeAlpha))
+                            );
+                        }
 
                         if (isPC) {
                             ImGui::TableSetBgColor(
@@ -1590,9 +1987,9 @@ void render(SDL_Renderer* renderer, const std::uint8_t [HEIGHT][WIDTH]) {
 }
 
 
-bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested){
+
+bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPaused, bool& resetRequested, bool& stepBackRequested, bool& stepForwardRequested) {
     SDL_Event ev;
-    
 
     while (SDL_PollEvent(&ev) != 0) {
         ImGui_ImplSDL2_ProcessEvent(&ev);
@@ -1600,55 +1997,67 @@ bool handleEvents(inputSample& sample, int& instructionsPerSecond, bool& isPause
         if (ev.type == SDL_QUIT) {
             return false;
         }
-        else if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
-            int key = getKey(ev.key.keysym.sym);
 
-            if (key != -1) {
-                std::uint16_t mask = static_cast<std::uint16_t>(1u << key);
-                sample.held |= mask;
-                sample.pressed |= mask;
+        // Check whether ImGui currently wants keyboard input.
+        bool captureKeyboard = ImGui::GetIO().WantTextInput;
+
+        if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+
+            if (!captureKeyboard) {
+                int key = getKey(ev.key.keysym.sym);
+
+                if (key != -1) {
+                    std::uint16_t mask =
+                        static_cast<std::uint16_t>(1u << key);
+
+                    sample.held |= mask;
+                    sample.pressed |= mask;
+                }
+
+                switch (ev.key.keysym.sym) {
+                    case SDLK_p:
+                        isPaused = !isPaused;
+                        break;
+
+                    case SDLK_BACKSPACE:
+                        resetRequested = true;
+                        break;
+
+                    case SDLK_MINUS:
+                        if (instructionsPerSecond > 60)
+                            instructionsPerSecond -= 60;
+                        break;
+
+                    case SDLK_EQUALS:
+                        if (instructionsPerSecond < 6000)
+                            instructionsPerSecond += 60;
+                        break;
+
+                    case SDLK_LEFTBRACKET:
+                        stepBackRequested = true;
+                        break;
+
+                    case SDLK_RIGHTBRACKET:
+                        stepForwardRequested = true;
+                        break;
+                }
             }
-
-            switch (ev.key.keysym.sym) {
-                case SDLK_p:
-                    isPaused = !isPaused;
-                    break;
-
-                case SDLK_BACKSPACE:
-                    resetRequested = true;
-                    break;
-
-                case SDLK_MINUS:
-                    if (instructionsPerSecond > 60)
-                        instructionsPerSecond -= 60;
-                    break;
-
-                case SDLK_EQUALS:
-                    if (instructionsPerSecond < 6000)
-                        instructionsPerSecond += 60;
-                    break;
-                
-                case SDLK_LEFTBRACKET:
-                    stepBackRequested = true;
-                    break;
-
-                case SDLK_RIGHTBRACKET:
-                    stepForwardRequested = true;
-                    break;
-            }
-
         }
         else if (ev.type == SDL_KEYUP) {
             int key = getKey(ev.key.keysym.sym);
 
             if (key != -1) {
-                std::uint16_t mask = static_cast<std::uint16_t>(1u << key);
+                std::uint16_t mask =
+                    static_cast<std::uint16_t>(1u << key);
+
                 sample.held &= static_cast<std::uint16_t>(~mask);
             }
         }
     }
+
     return true;
 }
+
 
 
 // PELIT splash screen
@@ -1816,7 +2225,7 @@ bool showSplash(SDL_Renderer* renderer) {
 
         // Small description
         SDL_SetRenderDrawColor(renderer, 165, 162, 181, 255);
-        splashCenteredText(renderer, "A CHIP-8 EMULATOR", 195, 2);
+        splashCenteredText(renderer, "A CHIP-8 DEBUGGER", 195, 2);
 
         // Pixel equaliser
         constexpr int BAR_COUNT = 19;
