@@ -538,7 +538,7 @@ After manual navigation, the frame accumulator is reset to prevent unwanted auto
 
 ### Debug output
 
-The current runtime can print:
+The runtime and debugger can expose:
 
 - Current program counter.
 - Current opcode.
@@ -546,7 +546,7 @@ The current runtime can print:
 - Machine-state hash.
 - History cursor and record count.
 
-This is currently console-based debugging output. The graphical debugger interface is still under development.
+These values are available through the graphical debugger. Console output can still be used for development and testing.
 
 ---
 
@@ -573,6 +573,8 @@ The machine-state and history tests cover:
 All 18 hash and history tests passed.
 
 All 323 disassembler tests passed.
+
+The breakpoint test suite contains 25 passing tests.
 
 ### Manual history test ROM
 
@@ -632,6 +634,8 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Adjust the cursor when evicting the oldest history record.
 - Test restoration by comparing hashes before and after navigation.
 - Avoid adding snapshots or abstractions before there is a demonstrated need.
+- Keep disassembly inspection separate from the CPU's actual execution state.
+- UI navigation must not modify `cpu.pc` unless an explicit execution-control operation is performed.
 
 ---
 
@@ -693,14 +697,30 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Execution-speed controls and history cursor/record-count display.
 - UI history access uses a const reference; the interface displays history state without directly mutating the history records.
 
+**Disassembly navigation and inspection**
+- Separate `cpu.pc`, `selectedAddress` and `inspectedPC` state.
+- Selecting a disassembly row does not change the CPU's execution PC.
+- Double-clicking an instruction allows inspection at that address.
+- The Current Instruction panel displays the inspected instruction.
+- A Follow PC control restores automatic inspection of the live execution PC.
+- The inspected opcode is refreshed from memory.
+- Disassembly automatically scrolls to the current execution PC after paused forward or backward stepping.
+- Automatic scrolling does not continuously override manual navigation or inspection.
+
+**Screen presentation**
+- Custom PELIT splash screen with title, subtitle, description and animated pixel equaliser.
+- CPU fault screen with matching dark visual theme, panel styling and fault information.
+- SDL logical-size handling is restored before rendering the ImGui interface.
+- Splash rendering explicitly presents its frame to avoid a black startup screen.
+- The debugger display scale remains unchanged.
+
 ### Not yet implemented or unfinished
 
 - Full execution-session replay and replay-file saving/loading.
 - Dedicated force-new-branch control.
-- Disassembly navigation and address-following interactions are still to be completed.
-- Final UI spacing, alignment and visual refinements are still in progress.
+- More advanced disassembly navigation, such as useful navigation through control-flow destinations.
 - Responsive layout behaviour has not yet been completed.
-- The current UI milestone has not yet been committed.
+- Final regression testing and committing the current UI milestone.
 
 ---
 
@@ -721,8 +741,11 @@ The current interface uses a dark purple/black visual theme.
 - The listing shows breakpoint gutter, address, opcode and decoded instruction.
 - The current execution PC is highlighted.
 - Breakpoints can be toggled from the gutter.
-- The selected disassembly address is intended to remain separate from `cpu.pc`.
-- Browsing or selecting an address must not change machine execution state.
+- The selected disassembly address is separate from `cpu.pc`.
+- Double-clicking an instruction changes the inspection address without changing machine execution.
+- Follow PC returns inspection to the live execution PC.
+- Stepping backward or forward while paused automatically scrolls the current execution PC into view.
+- Manual inspection remains independent of automatic execution-PC scrolling.
 
 ### Memory design
 
@@ -730,22 +753,38 @@ The current interface uses a dark purple/black visual theme.
 - Includes navigation to the current PC and I register.
 - Selecting a byte displays its address and hexadecimal, decimal, binary and character representations.
 
-### Current UI work
+### Splash screen
 
-The core panels and controls are integrated. Remaining work is primarily visual refinement and completing disassembly navigation. The user has identified further spacing/alignment and layout adjustments to make before committing this milestone.
+- Uses the same dark visual identity as the debugger.
+- Displays PELIT branding, a short emulator description and an animated pixel equaliser.
+- The composition and animation have been visually reviewed.
+- An experimental glitch effect was discarded in favour of the cleaner presentation.
+
+### CPU fault screen
+
+- Uses a dark background and matching panel design.
+- Displays a clear CPU FAULT heading, the fault message and reset instructions.
+- Uses purple accent lines and consistent spacing.
+- Restores the renderer's logical size before handing rendering back to ImGui.
+
+### Current UI state
+
+The main debugger interface, inspection navigation, history navigation feedback, splash screen and CPU fault screen are implemented.
+
+The current focus is regression testing the complete interface, making any final refinements that are actually needed, and committing the UI milestone.
 
 ---
 
 ## 18. Next development stage
 
-**Finish the current UI milestone, then complete disassembly navigation.**
+**Validate and commit the current UI milestone, then continue improving debugger navigation.**
 
-1. Finish the remaining spacing, alignment and layout adjustments.
-2. Build and manually test the updated interface.
-3. Commit the completed debugger UI milestone.
-4. Implement disassembly navigation while preserving the separation between the selected address and the CPU's execution PC.
-5. Add useful address-following behaviour for control-flow destinations where appropriate.
-6. Continue validating breakpoint interaction with stepping and history navigation.
+1. Build the project and run the relevant automated tests.
+2. Manually check the splash screen, CPU fault screen and debugger interface.
+3. Verify Follow PC, double-click inspection and automatic scrolling after stepping.
+4. Verify breakpoint behaviour alongside stepping and history navigation.
+5. Commit the completed UI milestone.
+6. Continue with useful disassembly navigation, including control-flow destinations where appropriate.
 
 After the UI milestone, future work can include replay-file saving/loading and a defined full-session replay format.
 
@@ -768,4 +807,7 @@ After the UI milestone, future work can include replay-file saving/loading and a
 - Breakpoint backend and runtime integration implemented (25 tests passed).
 - Dear ImGui debugger interface integrated with SDL2.
 - Main inspection panels, memory/register views, breakpoint gutter and execution/history controls integrated.
-- Current focus: finish UI refinements, commit the UI milestone, then implement disassembly navigation.
+- Disassembly inspection and Follow PC behaviour implemented.
+- Automatic disassembly scrolling after paused history navigation implemented.
+- Splash screen and CPU fault screen polished.
+- Current focus: final regression testing and committing the UI milestone, followed by further disassembly navigation improvements.

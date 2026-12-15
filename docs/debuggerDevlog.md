@@ -204,7 +204,8 @@
 - Reverse stepping restored the expected previous machine states.
 - Forward replay reproduced the exact previously recorded states.
 - State hashes matched across backward and forward navigation.
-- The history cursor moved correctly
+- The history cursor moved correctly.
+
 ## 2026-12-13: Breakpoint implementation
 
 **Done**
@@ -220,10 +221,6 @@
 - Tested runtime behaviour using `roms/history_test.ch8`.
 - Confirmed that execution pauses at the configured address and can continue past it.
 - All 25 breakpoint tests passed.
-
-**Milestone result**
-- Breakpoint storage and runtime behaviour are implemented.
-- The backend is ready for breakpoint controls in the debugger interface.
 
 ## 2026-12-13 to 2026-12-14: Dear ImGui debugger interface
 
@@ -264,3 +261,43 @@
 - Finish the remaining layout and visual adjustments.
 - Build and test the updated interface, then commit the UI milestone.
 - Continue with disassembly navigation while keeping the selected address independent of the execution PC.
+
+## 2026-12-15: Debugger navigation and screen polish
+
+**Disassembly inspection**
+- Separated the actual execution PC (`cpu.pc`) from the selected disassembly address (`selectedAddress`) and the instruction being inspected (`inspectedPC`).
+- Added an inspection-follow mode so the Current Instruction panel follows the live execution PC by default.
+- Added a Follow PC control to return to live inspection after navigating elsewhere.
+- Added double-click inspection of disassembly addresses without changing the emulator's execution state.
+- Kept single-click row selection independent from instruction inspection.
+- Updated the inspected opcode from memory so the panel reflects the selected inspection address.
+
+**History navigation**
+- Added automatic disassembly scrolling when stepping forward or backward changes the execution PC.
+- Kept scrolling event-driven rather than continuously forcing the view to the current PC.
+- Preserved independent inspection and selection while navigating execution history.
+
+**Splash screen**
+- Refined the splash screen's text hierarchy and positioning.
+- Adjusted the PELIT title, subtitle and description sizes and spacing.
+- Reworked the animated pixel equaliser, increasing its bar count, block size and maximum height.
+- Kept the equaliser animation consistent with the existing purple accent colour and pixel-art styling.
+- Tested and rejected a title glitch effect in favour of the cleaner static title.
+
+**CPU fault screen**
+- Reworked the fault screen to match the splash screen's visual style.
+- Adjusted panel dimensions and positioning.
+- Added matching top and bottom purple accent lines.
+- Refined the title, fault-message and reset-instruction spacing and hierarchy.
+
+**Rendering and scaling**
+- Set the SDL renderer's logical size while drawing the splash and fault screens.
+- Restored the renderer's default logical size before returning to the ImGui rendering path.
+- Fixed the splash screen's missing `SDL_RenderPresent()` call.
+- Preserved the existing debugger display scaling.
+
+**Current status**
+- Disassembly inspection and history-navigation scrolling improvements are implemented.
+- Splash screen and CPU fault screen visual refinements are complete.
+- The updated splash screen and fault screen have been visually reviewed.
+- The latest UI changes are ready for a final build/test pass and commit.
