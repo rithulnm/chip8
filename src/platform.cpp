@@ -251,6 +251,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     static char conditionValue[8] = "00";
     static std::string conditionMessage;
 
+    
     auto readWatchValue = [&](const WatchEntry& watch) -> std::uint16_t {
         if (watch.type == WatchType::Memory) {
             return cpu.memory[watch.index];
@@ -284,7 +285,6 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         }
     };
 
-    
     auto addWatch = [&]() {
         std::string input = watchInput;
 
@@ -477,6 +477,36 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         }
     }
 
+    //register change tracking
+    static std::array<std::uint16_t, 21> previousRegisters{};
+    static std::array<Uint32, 21> registerChangedAt{};
+    static bool registersInitialized = false;
+
+    std::array<std::uint16_t, 21> currentRegisters{};
+
+    for (int i = 0; i < 16; i++) {
+        currentRegisters[i] = cpu.V[i];
+    }
+
+    currentRegisters[16] = cpu.I;
+    currentRegisters[17] = cpu.pc;
+    currentRegisters[18] = cpu.sp;
+    currentRegisters[19] = cpu.delayTimer;
+    currentRegisters[20] = cpu.soundTimer;
+
+    if (registersInitialized) {
+        for (int i = 0; i < 21; i++) {
+            if (currentRegisters[i] != previousRegisters[i]) {
+                registerChangedAt[i] = now;
+            }
+        }
+    }
+    else {
+        registersInitialized = true;
+    }
+
+    previousRegisters = currentRegisters;
+
     if (inspectedPC < MEMORY_SIZE - 1) {
         inspectedOpcode = static_cast<std::uint16_t>(
             (cpu.memory[inspectedPC] << 8) |
@@ -598,7 +628,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
     //CURRENT INSTRUCTION
     ImGui::SetNextWindowPos(ImVec2(782, 64));
-    ImGui::SetNextWindowSize(ImVec2(486, 92));
+    ImGui::SetNextWindowSize(ImVec2(486, 101));
 
     ImGui::Begin("Current Instruction", nullptr, panelFlags);
 
@@ -622,31 +652,39 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
     ImGui::Separator();
 
+    
+    // Program counter information
     if (ImGui::BeginTable(
         "InstructionInfo",
-        2,
+        3,
         ImGuiTableFlags_SizingStretchSame
     )) {
         ImGui::TableNextRow();
 
+        // LIVE PC
         ImGui::TableNextColumn();
         ImGui::TextDisabled("LIVE PC");
-        ImGui::SameLine(90);
-        ImGui::Text("%s", formatHex(cpu.pc, 3).c_str());
+        ImGui::TextColored(
+            ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
+            "%s",
+            formatHex(cpu.pc, 3).c_str()
+        );
 
+        // INSPECTED PC
         ImGui::TableNextColumn();
         ImGui::TextDisabled("INSPECTED PC");
-        ImGui::SameLine(125);
-        ImGui::Text("%s", formatHex(inspectedPC, 3).c_str());
+        ImGui::TextColored(
+            ImVec4(0.75f, 0.65f, 1.0f, 1.0f),
+            "%s",
+            formatHex(inspectedPC, 3).c_str()
+        );
 
-        ImGui::TableNextRow();
-
+        // OPCODE
         ImGui::TableNextColumn();
         ImGui::TextDisabled("OPCODE");
-        ImGui::SameLine(90);
-
         if (inspectedPC < MEMORY_SIZE - 1) {
-            ImGui::Text(
+            ImGui::TextColored(
+                ImVec4(0.40f, 0.70f, 1.0f, 1.0f),
                 "%s",
                 formatHex(inspectedOpcode, 4).c_str()
             );
@@ -655,33 +693,62 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             ImGui::TextDisabled("---");
         }
 
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("INSTRUCTION");
-        ImGui::SameLine(125);
-
-        if (inspectedPC < MEMORY_SIZE - 1) {
-            std::string instruction =
-                disassemble(inspectedOpcode, cpu.quirks);
-
-            ImGui::TextColored(
-                ImVec4(0.78f, 0.65f, 1.0f, 1.0f),
-                "%s",
-                instruction.c_str()
-            );
-        }
-        else {
-            ImGui::TextDisabled("Invalid address");
-        }
-
         ImGui::EndTable();
+    }
+
+    // Decoded instruction
+    ImGui::TextDisabled("DECODED");
+    ImGui::SameLine();
+
+    if (inspectedPC < MEMORY_SIZE - 1) {
+        std::string instruction =
+            disassemble(inspectedOpcode, cpu.quirks);
+
+        ImGui::TextColored(
+            ImVec4(0.78f, 0.65f, 1.0f, 1.0f),
+            "%s",
+            instruction.c_str()
+        );
+    }
+    else {
+        ImGui::TextDisabled("Invalid address");
     }
 
     ImGui::End();
 
+    auto drawSPval = [&](int index, std::uint16_t value) {
+        if (registerChangedAt[index] != 0 &&
+            now - registerChangedAt[index] < 800) {
+
+            ImGui::TextColored(
+                ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
+                "%04X",
+                value
+            );
+        }
+        else {
+            ImGui::Text("%04X", value);
+        }
+    };
+
+    auto drawRegisterValue = [&](int index) {
+        if (registerChangedAt[index] != 0 &&
+            now - registerChangedAt[index] < 800) {
+
+            ImGui::TextColored(
+                ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
+                "%02X",
+                cpu.V[index]
+            );
+        }
+        else {
+            ImGui::Text("%02X", cpu.V[index]);
+        }
+    };
 
     //REGISTERS
-    ImGui::SetNextWindowPos(ImVec2(782, 164));
-    ImGui::SetNextWindowSize(ImVec2(486, 216));
+    ImGui::SetNextWindowPos(ImVec2(782, 172));
+    ImGui::SetNextWindowSize(ImVec2(486, 207));
 
     ImGui::Begin("Registers", nullptr, panelFlags);
 
@@ -700,9 +767,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::Columns(2, nullptr, false);
 
     for (int i = 0; i < 16; i++) {
-        ImGui::TextDisabled("V%X", i);
-        ImGui::SameLine(45);
-        ImGui::Text("%s", formatHex(cpu.V[i], 2).c_str());
+        drawRegisterValue(i);
 
         if (i == 7) {
             ImGui::NextColumn();
@@ -717,18 +782,96 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
     ImGui::TextDisabled("SPECIAL REGISTERS");
 
-    ImGui::SameLine(175);
-
     ImGui::TextDisabled("I");
-    ImGui::SameLine(190);
-    ImGui::Text("%s", formatHex(cpu.I, 3).c_str());
+    ImGui::SameLine(35);
+    drawSPval(16, cpu.I);
+
+    ImGui::SameLine(145);
+
+    ImGui::TextDisabled("PC");
+    ImGui::SameLine(175);
+    drawSPval(17, cpu.pc);
 
     ImGui::SameLine(285);
 
-    ImGui::TextDisabled("PC");
-    ImGui::SameLine(310);
-    ImGui::Text("%s", formatHex(cpu.pc, 3).c_str());
+    ImGui::TextDisabled("SP");
+    ImGui::SameLine(315);
+    drawSPval(18, cpu.sp);
 
+    ImGui::TextDisabled("DT");
+    ImGui::SameLine(35);
+    drawSPval(19, cpu.delayTimer);
+
+    ImGui::SameLine(145);
+
+    ImGui::TextDisabled("ST");
+    ImGui::SameLine(175);
+    drawSPval(20, cpu.soundTimer);
+
+    ImGui::Separator();
+
+    ImGui::TextColored(
+        ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+        "CALL STACK"
+    );
+
+    ImGui::SameLine();
+
+    ImGui::TextDisabled(
+        "%u / %zu",
+        cpu.sp,
+        cpu.stack.size()
+    );
+
+    ImGui::Spacing();
+
+    if (cpu.sp == 0) {
+        ImGui::TextDisabled("Stack empty");
+    }
+    else {
+        if (ImGui::BeginTable(
+            "CallStackTable",
+            3,
+            ImGuiTableFlags_BordersInnerV |
+            ImGuiTableFlags_RowBg |
+            ImGuiTableFlags_SizingStretchSame
+        )) {
+
+            ImGui::TableSetupColumn("POSITION", ImGuiTableColumnFlags_WidthFixed, 65.0f);
+            ImGui::TableSetupColumn("RETURN ADDRESS", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("STATUS", ImGuiTableColumnFlags_WidthFixed, 65.0f);
+
+            ImGui::TableHeadersRow();
+
+            for (int i = cpu.sp - 1; i >= 0; i--) {
+
+                ImGui::TableNextRow();
+
+                // Position
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%02d", i);
+
+                // Return address
+                ImGui::TableNextColumn();
+                ImGui::Text(
+                    "%s",
+                    formatHex(cpu.stack[i], 3).c_str()
+                );
+
+                // Status
+                ImGui::TableNextColumn();
+
+                if (i == cpu.sp - 1) {
+                    ImGui::TextColored(
+                        ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+                        "TOP"
+                    );
+                }
+            }
+
+            ImGui::EndTable();
+        }
+    }
     ImGui::End();
 
 
@@ -817,8 +960,9 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
     ImGui::Begin("Workspace", nullptr, panelFlags);
 
     if (ImGui::BeginTabBar("DebuggerTabs", ImGuiTabBarFlags_None)) {
-
         if (ImGui::BeginTabItem("Watch")) {
+
+            // Header
             ImGui::TextColored(
                 ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
                 "WATCH EXPRESSIONS"
@@ -827,15 +971,20 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
             ImGui::SameLine();
 
             ImGui::TextDisabled(
-                "(V0-VF, I, PC, SP, DT, ST, 0x300)"
+                "| %zu WATCHED",
+                watches.size()
             );
 
             ImGui::Separator();
 
-            ImGui::SetNextItemWidth(180.0f);
+            // Add watch toolbar
+            ImGui::TextDisabled("EXPRESSION");
 
-            if (ImGui::InputText(
+            ImGui::SetNextItemWidth(210.0f);
+
+            if (ImGui::InputTextWithHint(
                 "##WatchInput",
+                "e.g. V0, PC, I, 0x300",
                 watchInput,
                 sizeof(watchInput)
             )) {
@@ -844,7 +993,7 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::SameLine();
 
-            if (ImGui::Button("Add Watch")) {
+            if (ImGui::Button(" + Add Watch ")) {
                 addWatch();
             }
 
@@ -858,66 +1007,125 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
             ImGui::Separator();
 
+            // Watch table
             if (ImGui::BeginTable(
-                "WatchTable", 4,
-                ImGuiTableFlags_Borders |
+                "WatchTable",
+                4,
+                ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_BordersOuter |
                 ImGuiTableFlags_RowBg |
                 ImGuiTableFlags_SizingStretchProp
             )) {
-                ImGui::TableSetupColumn("EXPRESSION");
-                ImGui::TableSetupColumn("VALUE");
-                ImGui::TableSetupColumn("PREVIOUS");
-                ImGui::TableSetupColumn("ACTION");
+                ImGui::TableSetupColumn(
+                    "EXPRESSION",
+                    ImGuiTableColumnFlags_WidthStretch,
+                    1.5f
+                );
+
+                ImGui::TableSetupColumn(
+                    "CURRENT",
+                    ImGuiTableColumnFlags_WidthStretch,
+                    0.8f
+                );
+
+                ImGui::TableSetupColumn(
+                    "PREVIOUS",
+                    ImGuiTableColumnFlags_WidthStretch,
+                    0.8f
+                );
+
+                ImGui::TableSetupColumn(
+                    "ACTION",
+                    ImGuiTableColumnFlags_WidthFixed,
+                    65.0f
+                );
+
+                ImGui::TableSetupScrollFreeze(0, 1);
                 ImGui::TableHeadersRow();
 
                 int removeIndex = -1;
 
                 for (int i = 0; i < static_cast<int>(watches.size()); i++) {
+
                     const WatchEntry& watch = watches[i];
 
-                    const int width = (watch.type == WatchType::Memory ||
-                                    watch.index <= 15 ||
-                                    watch.index == 19 ||
-                                    watch.index == 20) ? 2 : 3;
+                    const int width =
+                        (watch.type == WatchType::Memory ||
+                        watch.index <= 15 ||
+                        watch.index == 19 ||
+                        watch.index == 20) ? 2 : 3;
 
                     const bool recentlyChanged =
-                        watch.changedAt != 0 && now - watch.changedAt < 800;
+                        watch.changedAt != 0 &&
+                        now - watch.changedAt < 800;
 
                     ImGui::TableNextRow();
 
+                    // Expression
                     ImGui::TableNextColumn();
+
                     ImGui::TextUnformatted(watch.label.c_str());
 
+                    // Current value
                     ImGui::TableNextColumn();
-                    if (recentlyChanged)
-                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.90f, 0.70f, 1.0f));
-                    ImGui::TextUnformatted(formatHex(watch.value, width).c_str());
-                    if (recentlyChanged)
-                        ImGui::PopStyleColor();
 
-                    ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(formatHex(watch.previousValue, width).c_str());
+                    if (recentlyChanged) {
+                        ImGui::TextColored(
+                            ImVec4(0.40f, 0.90f, 0.70f, 1.0f),
+                            "%s",
+                            formatHex(watch.value, width).c_str()
+                        );
+                    }
+                    else {
+                        ImGui::Text(
+                            "%s",
+                            formatHex(watch.value, width).c_str()
+                        );
+                    }
 
+                    // Previous value
                     ImGui::TableNextColumn();
+
+                    ImGui::TextDisabled(
+                        "%s",
+                        formatHex(watch.previousValue, width).c_str()
+                    );
+
+                    // Remove
+                    ImGui::TableNextColumn();
+
                     ImGui::PushID(i);
-                    if (ImGui::SmallButton("Remove"))
+
+                    if (ImGui::SmallButton("Remove")) {
                         removeIndex = i;
+                    }
+
                     ImGui::PopID();
                 }
 
                 ImGui::EndTable();
 
-                if (removeIndex >= 0) watches.erase(watches.begin() + removeIndex);
+                if (removeIndex >= 0) {
+                    watches.erase(watches.begin() + removeIndex);
+                }
             }
 
+            // Empty state
             if (watches.empty()) {
+                ImGui::Spacing();
+
                 ImGui::TextDisabled(
-                    "No watch expressions yet. Add a register or memory address above."
+                    "No expressions being watched."
+                );
+
+                ImGui::TextDisabled(
+                    "Add a register or memory address to monitor its value."
                 );
             }
 
             ImGui::EndTabItem();
         }
+
 
         bool selectDisassembly = firstTabSelection;
         firstTabSelection = false;
@@ -1394,65 +1602,109 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
 
         if (ImGui::BeginTabItem("Registers")) {
             //GENERAL REGISTERS
-            ImGui::Text("General Registers");
+            ImGui::TextColored(
+                ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+                "GENERAL REGISTERS"
+            );
+
+            ImGui::PushStyleVar(
+                ImGuiStyleVar_CellPadding,
+                ImVec2(10.0f, 5.0f)
+            );
 
             if (ImGui::BeginTable(
                 "RegisterTable",
                 4,
                 ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_BordersOuter |
                 ImGuiTableFlags_RowBg |
                 ImGuiTableFlags_SizingStretchSame
             )) {
 
-                for (int i = 0; i < 16; i += 2) {
+                for (int i = 0; i < 16; i += 4) {
 
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
-                    ImGui::Text("V%X", i);
+                    ImGui::TextDisabled("V%X", i);
+                    ImGui::SameLine();
+                    drawRegisterValue(i);
 
                     ImGui::TableNextColumn();
-                    ImGui::Text("%02X", cpu.V[i]);
+                    ImGui::TextDisabled("V%X", i + 1);
+                    ImGui::SameLine();
+                    drawRegisterValue(i+1);
 
                     ImGui::TableNextColumn();
-                    ImGui::Text("V%X", i + 1);
+                    ImGui::TextDisabled("V%X", i + 2);
+                    ImGui::SameLine();
+                   drawRegisterValue(i+2);
 
                     ImGui::TableNextColumn();
-                    ImGui::Text("%02X", cpu.V[i + 1]);
+                    ImGui::TextDisabled("V%X", i + 3);
+                    ImGui::SameLine();
+                    drawRegisterValue(i+3);
+                    
                 }
 
                 ImGui::EndTable();
+
+                ImGui::PopStyleVar();
             }
+            
 
             ImGui::Separator();
 
-            //SPECIAL REGISTERS
-            ImGui::Text("Special Registers");
+            // SPECIAL REGISTERS
+            ImGui::TextColored(
+                ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
+                "SPECIAL REGISTERS"
+            );
+
+            ImGui::Spacing();
+
 
             if (ImGui::BeginTable(
                 "SpecialRegisters",
-                3,
+                5,
                 ImGuiTableFlags_BordersInnerV |
+                ImGuiTableFlags_BordersOuter |
                 ImGuiTableFlags_SizingStretchSame
             )) {
 
                 ImGui::TableNextRow();
 
+                // PC
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("PC");
-                ImGui::Text("%s", formatHex(cpu.pc, 3).c_str());
+                ImGui::SameLine();
+                drawSPval(17, cpu.pc);
 
+                // I
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("I");
-                ImGui::Text("%s", formatHex(cpu.I, 3).c_str());
+                ImGui::SameLine();
+                drawSPval(16, cpu.I);
 
+                // SP
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("SP");
-                ImGui::Text("%02X", cpu.sp);
+                ImGui::SameLine();
+                drawSPval(18, cpu.sp);
+
+                // DelayTimer
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("DT");
+                ImGui::SameLine();
+                drawSPval(19, cpu.delayTimer);
+                // ST
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("ST");
+                ImGui::SameLine();
+                drawSPval(20, cpu.soundTimer);
 
                 ImGui::EndTable();
             }
-
             ImGui::Separator();
 
             //TIMERS
@@ -2150,14 +2402,28 @@ void beginImGuiFrame(const CPU& cpu, Breakpoints& breakpoints, const History& hi
         resetRequested = true;
     }
 
-    // History position
+    // Execution history
     ImGui::SameLine(430);
 
+    std::size_t rewindDepth = history.cursor;
+    std::size_t forwardDepth = history.records.size() - history.cursor;
+
     ImGui::Text(
-        "HISTORY: %zu / %zu",
+        "HIST %zu/%zu  [B:%zu F:%zu]",
         history.cursor,
-        history.records.size()
+        HISTORY_LIMIT,
+        rewindDepth,
+        forwardDepth
     );
+
+    if (history.records.size() >= HISTORY_LIMIT) {
+        ImGui::SameLine();
+
+        ImGui::TextColored(
+            ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
+            "FULL"
+        );
+    }
 
     // Execution speed
     ImGui::SameLine(850);

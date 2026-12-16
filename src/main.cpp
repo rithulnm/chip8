@@ -154,32 +154,40 @@ int main(int argc, char* argv[]) {
                 << history.records.size() << '\n';
     };
 
+    auto onResume = [&]() {
+        if (breakpointHit) {
+            if (cpu.pc == breakpointAddress) {
+                skipBreakpointOnce = true;   // keep breakpointAddress, the skip needs it
+            }
+            breakpointHit = false;
+        }
+
+        if (memoryWriteBreakpointHit) {
+            memoryWriteBreakpointHit = false;
+            memoryWriteBreakpointAddress = 0;
+        }
+    };
+
+
+    bool previousPaused = false;
+
     while (isRunning) {
         Uint64 frameStart = SDL_GetPerformanceCounter();
         Uint64 elapsed = frameStart - previousCounter;
         if (elapsed > frequency / 10) elapsed = frequency / 10;
         previousCounter = frameStart;
 
-        bool wasPaused = isPaused;
         isRunning = handleEvents(inputSample, instructionsPerSecond, isPaused, resetRequested, stepBackRequested, stepForwardRequested);
-        if (wasPaused != isPaused) {
-        
+        if (previousPaused != isPaused) {
             frameAccumulator = 0.0;
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
 
-            if (wasPaused && !isPaused && breakpointHit) {
-                if (cpu.pc == breakpointAddress) {
-                    skipBreakpointOnce = true;
-                }
-
-                breakpointHit = false;
-
-                if (wasPaused && !isPaused && memoryWriteBreakpointHit) {
-                    memoryWriteBreakpointHit = false;
-                    memoryWriteBreakpointAddress = 0;
-                }
+            if (previousPaused && !isPaused) {
+                onResume();
             }
+
+            previousPaused = isPaused;
         }
 
         if (stepBackRequested) {
@@ -220,15 +228,22 @@ int main(int argc, char* argv[]) {
         if (resetRequested) {
             memoryWriteBreakpointHit = false;
             memoryWriteBreakpointAddress = 0;
+
+            breakpointHit = false;
+            breakpointAddress = 0;
+            skipBreakpointOnce = false;
+
             frameAccumulator = 0.0;
             inputSample.clearPressed();
 
             history.records.clear();
             history.cursor = 0;
-            breakpointAddress = 0;
 
             resetCPU(cpu, filename);
+
             isPaused = false;
+            previousPaused = false;
+
             resetRequested = false;
             continue;
         }
@@ -304,6 +319,12 @@ int main(int argc, char* argv[]) {
         beginImGuiFrame(cpu, breakpoints, history, selectedAddress, selectedMemoryAddress, 
             isPaused, resetRequested, stepBackRequested, stepForwardRequested, instructionsPerSecond,
             memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
+
+        if (previousPaused && !isPaused) {
+            onResume();
+        }
+
+        previousPaused = isPaused;
 
         if (cpu.fault != CPUFault::None) {
             setSound(false);
