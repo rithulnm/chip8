@@ -1,359 +1,320 @@
 #include "machine.hpp"
-#include <cassert>
+
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 
 namespace {
-    void testStateHashing() {
-        CPU a;
-        CPU b = a;
 
-        // Test 1: Identical states
-        assert(hashState(a) == hashState(b));
-        std::cout << "Test 1 passed: identical states\n";
+int testsRun = 0;
+int testsFailed = 0;
 
-        // Test 2: Register change
-        b.V[0] = 10;
-        assert(hashState(a) != hashState(b));
-        std::cout << "Test 2 passed: register change\n";
-
-        // Test 3: Upper byte of I
-        a.I = 0x0123;
-        b = a;
-        b.I = 0x0223;
-        assert(hashState(a) != hashState(b));
-        std::cout << "Test 3 passed: upper byte of I\n";
-
-        // Test 4: Upper bytes of cyclesInFrame
-        a.cyclesInFrame = 0x00000123;
-        b = a;
-        b.cyclesInFrame = 0x00000223;
-        assert(hashState(a) != hashState(b));
-        std::cout << "Test 4 passed: cyclesInFrame\n";
-
-        // Test 5: RNG state
-        a.rng.state = 0x12345678;
-        b = a;
-        b.rng.state = 0x22345678;
-        assert(hashState(a) != hashState(b));
-        std::cout << "Test 5 passed: RNG state\n";
-
-        // Test 6: Save/load round trip
-        mState saved = saveState(a);
-        std::uint64_t originalHash = hashState(a);
-
-        a.V[0] = 99;
-        a.I = 0xABCD;
-        a.pc = 0x456;
-        a.delayTimer = 42;
-        a.rng.state = 0xDEADBEEF;
-        a.memory[0x300] = 0xFF;
-        a.disp[5][5] = !a.disp[5][5];
-
-        assert(hashState(a) != originalHash);
-        assert(loadState(a, saved));
-        assert(hashState(a) == originalHash);
-
-        std::cout << "Test 6 passed: save/load round trip\n";
-
-        // Test 7: Invalid state size
-        mState invalid;
-        assert(!loadState(a, invalid));
-
-        std::cout << "Test 7 passed: invalid state size\n";
+void expect(bool condition, const char* testName) {
+    ++testsRun;
+    if (condition) {
+        return;
     }
 
-    // Use a simple instruction sequence that changes V0.
-    void prepareTestCPU(CPU& cpu) {
-        cpu = CPU();
-        cpu.pc = PROGRAM_START;
-
-        // 7001: ADD V0, 0x01
-        cpu.memory[PROGRAM_START] = 0x70;
-        cpu.memory[PROGRAM_START + 1] = 0x01;
-
-        // 7002: ADD V0, 0x02
-        cpu.memory[PROGRAM_START + 2] = 0x70;
-        cpu.memory[PROGRAM_START + 3] = 0x02;
-
-        // 7003: ADD V0, 0x03
-        cpu.memory[PROGRAM_START + 4] = 0x70;
-        cpu.memory[PROGRAM_START + 5] = 0x03;
-    }
-
-    // Prepare a two-instruction loop for long-running history tests.
-    void prepareLoopCPU(CPU& cpu) {
-        cpu = CPU();
-        cpu.pc = PROGRAM_START;
-
-        // 7001: ADD V0, 1
-        cpu.memory[PROGRAM_START] = 0x70;
-        cpu.memory[PROGRAM_START + 1] = 0x01;
-
-        // 1200: JP PROGRAM_START
-        cpu.memory[PROGRAM_START + 2] = 0x12;
-        cpu.memory[PROGRAM_START + 3] = 0x00;
-    }
-
-    void testCompareStates() {
-        CPU cpu;
-        mState before = saveState(cpu);
-
-        cpu.V[0] = 10;
-        cpu.I = 0x1234;
-
-        mState after = saveState(cpu);
-        StepRecord record = compareStates(before, after);
-
-        assert(record.changes.size() == 3);
-        std::cout << "Test 8 passed: state comparison\n";
-    }
-
-    void testRecordAndReverseForward() {
-        CPU cpu;
-        prepareTestCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        std::uint64_t initialHash = hashState(cpu);
-
-        // Record three instructions.
-        recordStep(cpu, 100, sample, history);
-        recordStep(cpu, 100, sample, history);
-        recordStep(cpu, 100, sample, history);
-
-        assert(cpu.V[0] == 6);
-        assert(history.records.size() == 3);
-        assert(history.cursor == 3);
-
-        std::uint64_t finalHash = hashState(cpu);
-        std::cout << "Test 9 passed: instruction recording\n";
-
-        // Reverse all three instructions.
-        assert(stepBack(cpu, sample, history));
-        assert(stepBack(cpu, sample, history));
-        assert(stepBack(cpu, sample, history));
-
-        assert(history.cursor == 0);
-        assert(hashState(cpu) == initialHash);
-        std::cout << "Test 10 passed: reverse execution\n";
-
-        // Replay the recorded history.
-        assert(stepForward(cpu, sample, history));
-        assert(stepForward(cpu, sample, history));
-        assert(stepForward(cpu, sample, history));
-
-        assert(history.cursor == 3);
-        assert(hashState(cpu) == finalHash);
-        std::cout << "Test 11 passed: forward execution\n";
-    }
-
-    void testBranching() {
-        CPU cpu;
-        prepareTestCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        recordStep(cpu, 100, sample, history);
-        recordStep(cpu, 100, sample, history);
-        recordStep(cpu, 100, sample, history);
-
-        assert(cpu.V[0] == 6);
-
-        // Reverse twice.
-        assert(stepBack(cpu, sample, history));
-        assert(stepBack(cpu, sample, history));
-
-        assert(cpu.V[0] == 1);
-        assert(history.cursor == 1);
-
-        // Execute a new instruction.
-        recordStep(cpu, 100, sample, history);
-
-        // The old future should have been discarded.
-        assert(history.records.size() == 2);
-        assert(history.cursor == 2);
-        assert(cpu.V[0] == 3);
-
-        // No further future record exists.
-        assert(!stepForward(cpu, sample, history));
-        std::cout << "Test 12 passed: history branching\n";
-    }
-
-    void testInputRestoration() {
-        CPU cpu;
-        prepareTestCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        // Pending press for CHIP-8 key 5.
-        sample.pressed = (1u << 5);
-        std::uint32_t originalPressed = sample.pressed;
-
-        // Force a boundary-only step.
-        cpu.waitingForKey = true;
-        cpu.keyLatched = false;
-
-        recordStep(cpu, 100, sample, history);
-
-        assert(sample.pressed == 0);
-        assert(history.records.size() == 1);
-
-        // Reverse should restore the pending input.
-        assert(stepBack(cpu, sample, history));
-        assert(sample.pressed == originalPressed);
-        assert(cpu.waitingForKey);
-
-        // Forward should consume the input again.
-        assert(stepForward(cpu, sample, history));
-        assert(sample.pressed == 0);
-
-        std::cout << "Test 13 passed: input restoration\n";
-    }
-
-    void testBoundedHistory() {
-        CPU cpu;
-        prepareLoopCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        // Generate one more record than the history limit.
-        for (std::size_t i = 0; i < HISTORY_LIMIT + 1; i++) {
-            recordStep(cpu, 1, sample, history);
-        }
-
-        assert(history.records.size() == HISTORY_LIMIT);
-        assert(history.cursor == HISTORY_LIMIT);
-        std::cout << "Test 14 passed: history limit enforced\n";
-
-        // Reverse every retained record.
-        for (std::size_t i = 0; i < HISTORY_LIMIT; i++) {
-            assert(stepBack(cpu, sample, history));
-        }
-
-        assert(history.cursor == 0);
-
-        // The first instruction was discarded, so we can only
-        // rewind to the state immediately after that instruction.
-        assert(cpu.V[0] == 1);
-        assert(!stepBack(cpu, sample, history));
-
-        std::cout << "Test 15 passed: oldest history discarded correctly\n";
-    }
-
-    void testForwardAfterEviction() {
-        CPU cpu;
-        prepareLoopCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        for (std::size_t i = 0; i < HISTORY_LIMIT + 1; i++) {
-            recordStep(cpu, 1, sample, history);
-        }
-
-        assert(history.records.size() == HISTORY_LIMIT);
-        const std::uint64_t finalHash = hashState(cpu);
-
-        // Reverse the last seven records.
-        for (int i = 0; i < 7; i++) {
-            assert(stepBack(cpu, sample, history));
-        }
-
-        // Replay those seven records.
-        for (int i = 0; i < 7; i++) {
-            assert(stepForward(cpu, sample, history));
-        }
-
-        assert(hashState(cpu) == finalHash);
-        assert(history.cursor == HISTORY_LIMIT);
-
-        std::cout << "Test 16 passed: forward replay after eviction\n";
-    }
-
-    void testExecutionAfterEviction() {
-        CPU cpu;
-        prepareLoopCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        for (std::size_t i = 0; i < HISTORY_LIMIT + 1; i++) {
-            recordStep(cpu, 1, sample, history);
-        }
-
-        assert(history.records.size() == HISTORY_LIMIT);
-
-        // The loop contains one ADD for every two instructions.
-        // After HISTORY_LIMIT + 1 (10,001) instructions, V0 is 137
-        // because CHIP-8 registers wrap modulo 256. Reversing the
-        // last instruction removes one increment.
-        assert(cpu.V[0] == 137);
-        assert(stepBack(cpu, sample, history));
-        assert(cpu.V[0] == 136);
-
-        // Execute a new instruction from the rewound state.
-        recordStep(cpu, 1, sample, history);
-
-        assert(cpu.V[0] == 137);
-        assert(history.records.size() == HISTORY_LIMIT);
-        assert(history.cursor == HISTORY_LIMIT);
-        assert(!stepForward(cpu, sample, history));
-
-        std::cout << "Test 17 passed: execution after eviction\n";
-    }
-
-    void testBranchAfterEviction() {
-        CPU cpu;
-        prepareLoopCPU(cpu);
-
-        InputSample sample{};
-        History history;
-
-        for (std::size_t i = 0; i < HISTORY_LIMIT + 5; i++) {
-            recordStep(cpu, 1, sample, history);
-        }
-
-        assert(history.records.size() == HISTORY_LIMIT);
-        assert(cpu.V[0] == 139);
-
-        // Reverse the latest three records: ADD, JP, ADD.
-        for (int i = 0; i < 3; i++) {
-            assert(stepBack(cpu, sample, history));
-        }
-
-        assert(history.cursor == HISTORY_LIMIT - 3);
-        assert(cpu.V[0] == 137);
-
-        // Execute a new instruction from this earlier point.
-        recordStep(cpu, 1, sample, history);
-
-        assert(cpu.V[0] == 138);
-
-        // Three future records were removed and one new record added.
-        assert(history.records.size() == HISTORY_LIMIT - 2);
-        assert(history.cursor == HISTORY_LIMIT - 2);
-        assert(!stepForward(cpu, sample, history));
-
-        // The new branch must still support reverse and replay.
-        const std::uint64_t branchHash = hashState(cpu);
-
-        assert(stepBack(cpu, sample, history));
-        assert(cpu.V[0] == 137);
-
-        assert(stepForward(cpu, sample, history));
-        assert(hashState(cpu) == branchHash);
-
-        std::cout << "Test 18 passed: branching after eviction\n";
-    }
+    ++testsFailed;
+    std::cerr << "FAIL: " << testName << '\n';
 }
+
+// Simple instruction sequence that changes V0: +1, +2, +3.
+void prepareTestCPU(CPU& cpu) {
+    cpu = CPU();
+    cpu.pc = PROGRAM_START;
+
+    cpu.memory[PROGRAM_START + 0] = 0x70;
+    cpu.memory[PROGRAM_START + 1] = 0x01; // ADD V0, 0x01
+
+    cpu.memory[PROGRAM_START + 2] = 0x70;
+    cpu.memory[PROGRAM_START + 3] = 0x02; // ADD V0, 0x02
+
+    cpu.memory[PROGRAM_START + 4] = 0x70;
+    cpu.memory[PROGRAM_START + 5] = 0x03; // ADD V0, 0x03
+}
+
+// Two-instruction loop for long-running history tests.
+void prepareLoopCPU(CPU& cpu) {
+    cpu = CPU();
+    cpu.pc = PROGRAM_START;
+
+    cpu.memory[PROGRAM_START + 0] = 0x70;
+    cpu.memory[PROGRAM_START + 1] = 0x01; // ADD V0, 1
+
+    cpu.memory[PROGRAM_START + 2] = 0x12;
+    cpu.memory[PROGRAM_START + 3] = 0x00; // JP PROGRAM_START
+}
+
+// In prepareLoopCPU(), odd steps (1, 3, 5, ...) execute ADD V0, 1.
+std::uint8_t expectedLoopV0(std::size_t executedSteps) {
+    return static_cast<std::uint8_t>(((executedSteps + 1) / 2) & 0xFF);
+}
+
+void testStateHashing() {
+    CPU a;
+    CPU b = a;
+
+    expect(hashState(a) == hashState(b), "Identical states produce equal hashes");
+
+    b.V[0] = 10;
+    expect(hashState(a) != hashState(b), "Register change changes hash");
+
+    a.I = 0x0123;
+    b = a;
+    b.I = 0x0223;
+    expect(hashState(a) != hashState(b), "Upper byte of I changes hash");
+
+    a.cyclesInFrame = 0x00000123;
+    b = a;
+    b.cyclesInFrame = 0x00000223;
+    expect(hashState(a) != hashState(b), "cyclesInFrame change changes hash");
+
+    a.rng.state = 0x12345678;
+    b = a;
+    b.rng.state = 0x22345678;
+    expect(hashState(a) != hashState(b), "RNG state change changes hash");
+
+    const mState saved = saveState(a);
+    expect(saved.size() == STATE_SIZE, "saveState matches STATE_SIZE");
+
+    const std::uint64_t originalHash = hashState(a);
+
+    a.V[0] = 99;
+    a.I = 0xABCD;
+    a.pc = 0x456;
+    a.delayTimer = 42;
+    a.rng.state = 0xDEADBEEF;
+    a.memory[0x300] = 0xFF;
+    a.disp[5][5] = !a.disp[5][5];
+
+    expect(hashState(a) != originalHash, "Mutated state changes hash");
+    expect(loadState(a, saved), "loadState succeeds on valid state");
+    expect(hashState(a) == originalHash, "save/load round trip preserves hash");
+
+    mState invalid;
+    expect(!loadState(a, invalid), "loadState rejects empty/invalid state");
+}
+
+void testCompareStates() {
+    CPU cpu;
+    const mState before = saveState(cpu);
+
+    cpu.V[0] = 10;
+    cpu.I = 0x1234;
+
+    const mState after = saveState(cpu);
+    const StepRecord record = compareStates(before, after);
+
+    expect(record.changes.size() == 3, "compareStates records changed bytes (V0 + 2 bytes of I)");
+}
+
+void testEmptyHistoryBounds() {
+    CPU cpu;
+    prepareTestCPU(cpu);
+    InputSample sample{};
+    History history;
+
+    expect(!stepBack(cpu, sample, history), "stepBack fails on empty history");
+    expect(!stepForward(cpu, sample, history), "stepForward fails on empty history");
+}
+
+void testRecordAndReverseForward() {
+    CPU cpu;
+    prepareTestCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    const std::uint64_t initialHash = hashState(cpu);
+
+    recordStep(cpu, 100, sample, history);
+    recordStep(cpu, 100, sample, history);
+    recordStep(cpu, 100, sample, history);
+
+    expect(cpu.V[0] == 6, "Recording 3 instructions computes V0 == 6");
+    expect(history.records.size() == 3, "History stores 3 records");
+    expect(history.cursor == 3, "Cursor is at 3");
+    expect(!stepForward(cpu, sample, history), "stepForward fails at end of history");
+
+    const std::uint64_t finalHash = hashState(cpu);
+
+    expect(stepBack(cpu, sample, history), "stepBack 1 succeeds");
+    expect(stepBack(cpu, sample, history), "stepBack 2 succeeds");
+    expect(stepBack(cpu, sample, history), "stepBack 3 succeeds");
+    expect(history.cursor == 0, "Cursor returns to 0");
+    expect(hashState(cpu) == initialHash, "Reverse execution restores initial hash");
+
+    expect(stepForward(cpu, sample, history), "stepForward 1 succeeds");
+    expect(stepForward(cpu, sample, history), "stepForward 2 succeeds");
+    expect(stepForward(cpu, sample, history), "stepForward 3 succeeds");
+    expect(history.cursor == 3, "Cursor returns to 3");
+    expect(hashState(cpu) == finalHash, "Forward execution restores final hash");
+}
+
+void testBranching() {
+    CPU cpu;
+    prepareTestCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    recordStep(cpu, 100, sample, history);
+    recordStep(cpu, 100, sample, history);
+    recordStep(cpu, 100, sample, history);
+    expect(cpu.V[0] == 6, "Initial branch V0 == 6");
+
+    expect(stepBack(cpu, sample, history), "Branch stepBack 1");
+    expect(stepBack(cpu, sample, history), "Branch stepBack 2");
+    expect(cpu.V[0] == 1, "Rewound branch V0 == 1");
+    expect(history.cursor == 1, "Rewound branch cursor == 1");
+
+    recordStep(cpu, 100, sample, history);
+    expect(history.records.size() == 2, "Old future discarded on branch");
+    expect(history.cursor == 2, "Cursor updated after branch");
+    expect(cpu.V[0] == 3, "New branch executed");
+    expect(!stepForward(cpu, sample, history), "No future record after branch");
+}
+
+void testInputRestoration() {
+    CPU cpu;
+    prepareTestCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    sample.pressed = (1u << 5);
+    const std::uint32_t originalPressed = sample.pressed;
+
+    cpu.waitingForKey = true;
+    cpu.keyLatched = false;
+
+    recordStep(cpu, 100, sample, history);
+    expect(sample.pressed == 0, "Input consumed during step");
+    expect(history.records.size() == 1, "Boundary step recorded");
+
+    expect(stepBack(cpu, sample, history), "stepBack restores input step");
+    expect(sample.pressed == originalPressed, "Pending input restored");
+    expect(cpu.waitingForKey, "waitingForKey restored");
+
+    expect(stepForward(cpu, sample, history), "stepForward replays input step");
+    expect(sample.pressed == 0, "Pending input consumed again");
+}
+
+void testBoundedHistory() {
+    CPU cpu;
+    prepareLoopCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    for (std::size_t i = 0; i < HISTORY_LIMIT + 1; ++i) {
+        recordStep(cpu, 1, sample, history);
+    }
+
+    expect(history.records.size() == HISTORY_LIMIT, "History limit enforced");
+    expect(history.cursor == HISTORY_LIMIT, "Cursor stays at HISTORY_LIMIT");
+
+    for (std::size_t i = 0; i < HISTORY_LIMIT; ++i) {
+        expect(stepBack(cpu, sample, history), "stepBack retained record");
+    }
+
+    expect(history.cursor == 0, "Cursor reaches 0 after rewinding all retained records");
+    expect(cpu.V[0] == 1, "Oldest evicted instruction cannot be undone");
+    expect(!stepBack(cpu, sample, history), "stepBack stops at eviction boundary");
+}
+
+void testForwardAfterEviction() {
+    CPU cpu;
+    prepareLoopCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    for (std::size_t i = 0; i < HISTORY_LIMIT + 1; ++i) {
+        recordStep(cpu, 1, sample, history);
+    }
+
+    const std::uint64_t finalHash = hashState(cpu);
+
+    for (int i = 0; i < 7; ++i) {
+        expect(stepBack(cpu, sample, history), "stepBack after eviction");
+    }
+    for (int i = 0; i < 7; ++i) {
+        expect(stepForward(cpu, sample, history), "stepForward after eviction");
+    }
+
+    expect(hashState(cpu) == finalHash, "Forward replay after eviction restores hash");
+    expect(history.cursor == HISTORY_LIMIT, "Cursor restored to HISTORY_LIMIT");
+}
+
+void testExecutionAfterEviction() {
+    CPU cpu;
+    prepareLoopCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    const std::size_t steps = HISTORY_LIMIT + 1;
+    for (std::size_t i = 0; i < steps; ++i) {
+        recordStep(cpu, 1, sample, history);
+    }
+
+    const std::uint8_t vAtEnd = expectedLoopV0(steps);
+    const std::uint8_t vBeforeLast = expectedLoopV0(steps - 1);
+
+    expect(cpu.V[0] == vAtEnd, "Loop V0 matches expected value after eviction");
+    expect(stepBack(cpu, sample, history), "stepBack after eviction");
+    expect(cpu.V[0] == vBeforeLast, "Loop V0 decrements after undoing ADD");
+
+    recordStep(cpu, 1, sample, history);
+    expect(cpu.V[0] == vAtEnd, "Re-executing ADD after eviction restores V0");
+    expect(history.records.size() == HISTORY_LIMIT, "History size remains bounded");
+    expect(history.cursor == HISTORY_LIMIT, "Cursor remains at HISTORY_LIMIT");
+    expect(!stepForward(cpu, sample, history), "No future after re-execution");
+}
+
+void testBranchAfterEviction() {
+    CPU cpu;
+    prepareLoopCPU(cpu);
+
+    InputSample sample{};
+    History history;
+
+    const std::size_t steps = HISTORY_LIMIT + 5;
+    for (std::size_t i = 0; i < steps; ++i) {
+        recordStep(cpu, 1, sample, history);
+    }
+
+    expect(history.records.size() == HISTORY_LIMIT, "History bounded at +5 steps");
+    expect(cpu.V[0] == expectedLoopV0(steps), "V0 matches at +5 steps");
+
+    for (int i = 0; i < 3; ++i) {
+        expect(stepBack(cpu, sample, history), "stepBack 3 records after eviction");
+    }
+
+    expect(history.cursor == HISTORY_LIMIT - 3, "Cursor at HISTORY_LIMIT - 3");
+    expect(cpu.V[0] == expectedLoopV0(steps - 3), "V0 matches after 3 rewinds");
+
+    recordStep(cpu, 1, sample, history);
+    expect(cpu.V[0] == expectedLoopV0(steps - 2), "V0 matches after branching");
+    expect(history.records.size() == HISTORY_LIMIT - 2, "Future truncated after eviction branch");
+    expect(history.cursor == HISTORY_LIMIT - 2, "Cursor updated after eviction branch");
+    expect(!stepForward(cpu, sample, history), "No future after eviction branch");
+
+    const std::uint64_t branchHash = hashState(cpu);
+    expect(stepBack(cpu, sample, history), "stepBack on eviction branch");
+    expect(cpu.V[0] == expectedLoopV0(steps - 3), "V0 restored on eviction branch rewind");
+    expect(stepForward(cpu, sample, history), "stepForward on eviction branch");
+    expect(hashState(cpu) == branchHash, "Branch hash restored on replay");
+}
+
+} // namespace
 
 int main() {
     testStateHashing();
     testCompareStates();
+    testEmptyHistoryBounds();
     testRecordAndReverseForward();
     testBranching();
     testInputRestoration();
@@ -362,5 +323,11 @@ int main() {
     testExecutionAfterEviction();
     testBranchAfterEviction();
 
-    std::cout << "\nAll state and history tests passed!\n";
+    if (testsFailed == 0) {
+        std::cout << "All " << testsRun << " state and history tests passed.\n";
+        return 0;
+    }
+
+    std::cerr << testsFailed << " of " << testsRun << " state and history tests failed.\n";
+    return 1;
 }

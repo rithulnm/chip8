@@ -19,16 +19,41 @@ int testsFailed = 0;
 
 Quirks makeBaseQuirks() {
     Quirks quirks{};
-
-    // Set every quirk explicitly so these tests do not depend on defaults.
     quirks.shiftUsesVY = false;
     quirks.loadStoreIncrementsI = false;
     quirks.clipSprites = true;
     quirks.jumpUsesVX = true;
     quirks.logicResetsVF = false;
     quirks.displayWait = false;
-
     return quirks;
+}
+
+Quirks makeAllEnabledQuirks() {
+    Quirks quirks{};
+    quirks.shiftUsesVY = true;
+    quirks.loadStoreIncrementsI = true;
+    quirks.clipSprites = true;
+    quirks.jumpUsesVX = true;
+    quirks.logicResetsVF = true;
+    quirks.displayWait = true;
+    return quirks;
+}
+
+const char* toString(ControlFlowType type) {
+    switch (type) {
+        case ControlFlowType::None:            return "None";
+        case ControlFlowType::Jump:            return "Jump";
+        case ControlFlowType::Call:            return "Call";
+        case ControlFlowType::ConditionalSkip: return "ConditionalSkip";
+        case ControlFlowType::DynamicJump:     return "DynamicJump";
+    }
+    return "Unknown";
+}
+
+void printHex(std::ostream& os, std::uint16_t value, int width = 4) {
+    os << "0x" << std::uppercase << std::hex
+       << std::setw(width) << std::setfill('0') << value
+       << std::dec;
 }
 
 void expectDisassembly(
@@ -38,19 +63,15 @@ void expectDisassembly(
     const Quirks& quirks
 ) {
     ++testsRun;
-
     const std::string actual = disassemble(opcode, quirks);
-
     if (actual == expected) {
         return;
     }
 
     ++testsFailed;
-    std::cerr << "FAIL: " << testName
-              << " (opcode 0x"
-              << std::uppercase << std::hex
-              << std::setw(4) << std::setfill('0') << opcode
-              << std::dec << ")\n"
+    std::cerr << "FAIL: " << testName << " (opcode ";
+    printHex(std::cerr, opcode);
+    std::cerr << ")\n"
               << "  Expected: " << expected << "\n"
               << "  Actual:   " << actual << "\n";
 }
@@ -66,39 +87,36 @@ void expectControlFlow(
     const Quirks& quirks
 ) {
     ++testsRun;
-
     const ControlFlowInfo actual = getControlFlow(opcode, address, quirks);
 
     if (actual.type == expectedType &&
-        static_cast<std::uint16_t>(actual.target) == expectedTarget &&
+        actual.target == expectedTarget &&
         actual.nextAddress == expectedNextAddress &&
         actual.skipAddress == expectedSkipAddress) {
         return;
     }
 
     ++testsFailed;
-
-    std::cerr << "FAIL: " << testName
-              << " (opcode 0x"
-              << std::uppercase << std::hex
-              << std::setw(4) << std::setfill('0') << opcode
-              << std::dec << ")\n"
-              << "  Expected type: " << static_cast<int>(expectedType)
-              << ", target: 0x" << std::hex << expectedTarget
-              << ", next: 0x" << expectedNextAddress
-              << ", skip: 0x" << expectedSkipAddress << std::dec << "\n"
-              << "  Actual type:   " << static_cast<int>(actual.type)
-              << ", target: 0x" << std::hex << actual.target
-              << ", next: 0x" << actual.nextAddress
-              << ", skip: 0x" << actual.skipAddress << std::dec << "\n";
+    std::cerr << "FAIL: " << testName << " (opcode ";
+    printHex(std::cerr, opcode);
+    std::cerr << " at ";
+    printHex(std::cerr, address);
+    std::cerr << ")\n"
+              << "  Expected: type=" << toString(expectedType)
+              << ", target="; printHex(std::cerr, expectedTarget);
+    std::cerr << ", next="; printHex(std::cerr, expectedNextAddress);
+    std::cerr << ", skip="; printHex(std::cerr, expectedSkipAddress);
+    std::cerr << "\n"
+              << "  Actual:   type=" << toString(actual.type)
+              << ", target="; printHex(std::cerr, static_cast<std::uint16_t>(actual.target));
+    std::cerr << ", next="; printHex(std::cerr, actual.nextAddress);
+    std::cerr << ", skip="; printHex(std::cerr, actual.skipAddress);
+    std::cerr << "\n";
 }
 
 void runInstructionTests() {
     const Quirks quirks = makeBaseQuirks();
 
-    // The 35 CHIP-8 instruction forms supported by this emulator.
-    // SYS is included because the disassembler recognises 0NNN, even though
-    // the emulator ignores that instruction family during execution.
     const std::vector<DisassemblyTest> cases = {
         {0x0123, "SYS",                  "SYS 0x123"},
         {0x00E0, "CLS",                  "CLS"},
@@ -148,8 +166,6 @@ void runInvalidOpcodeTests() {
     const std::vector<DisassemblyTest> cases = {
         {0x5121, "Invalid 5XYN", "INVALID 0x5121"},
         {0x9121, "Invalid 9XYN", "INVALID 0x9121"},
-
-        // 8XYN is only valid for N = 0, 1, 2, 3, 4, 5, 6, 7, or E.
         {0x8128, "Invalid 8XY8", "INVALID 0x8128"},
         {0x8129, "Invalid 8XY9", "INVALID 0x8129"},
         {0x812A, "Invalid 8XYA", "INVALID 0x812A"},
@@ -157,11 +173,10 @@ void runInvalidOpcodeTests() {
         {0x812C, "Invalid 8XYC", "INVALID 0x812C"},
         {0x812D, "Invalid 8XYD", "INVALID 0x812D"},
         {0x812F, "Invalid 8XYF", "INVALID 0x812F"},
-
-        {0xE100, "Invalid EXNN",  "INVALID 0xE100"},
-        {0xE1FF, "Invalid EXFF",  "INVALID 0xE1FF"},
-        {0xF100, "Invalid FX00",  "INVALID 0xF100"},
-        {0xF1FF, "Invalid FXFF",  "INVALID 0xF1FF"}
+        {0xE100, "Invalid EXNN", "INVALID 0xE100"},
+        {0xE1FF, "Invalid EXFF", "INVALID 0xE1FF"},
+        {0xF100, "Invalid FX00", "INVALID 0xF100"},
+        {0xF1FF, "Invalid FXFF", "INVALID 0xF1FF"}
     };
 
     for (const DisassemblyTest& test : cases) {
@@ -174,26 +189,14 @@ void runQuirkTests() {
     {
         Quirks quirks = makeBaseQuirks();
         quirks.shiftUsesVY = true;
-
-        expectDisassembly(
-            "SHR uses VY when shiftUsesVY is enabled",
-            0x8126,
-            "SHR V1, V2",
-            quirks
-        );
-        expectDisassembly(
-            "SHL uses VY when shiftUsesVY is enabled",
-            0x812E,
-            "SHL V1, V2",
-            quirks
-        );
+        expectDisassembly("SHR uses VY", 0x8126, "SHR V1, V2", quirks);
+        expectDisassembly("SHL uses VY", 0x812E, "SHL V1, V2", quirks);
     }
 
     // Logic operations clearing VF.
     {
         Quirks quirks = makeBaseQuirks();
         quirks.logicResetsVF = true;
-
         expectDisassembly("OR announces VF reset",  0x8121, "OR V1, V2 [VF=0]", quirks);
         expectDisassembly("AND announces VF reset", 0x8122, "AND V1, V2 [VF=0]", quirks);
         expectDisassembly("XOR announces VF reset", 0x8123, "XOR V1, V2 [VF=0]", quirks);
@@ -203,261 +206,110 @@ void runQuirkTests() {
     {
         Quirks quirks = makeBaseQuirks();
         quirks.jumpUsesVX = false;
-
-        expectDisassembly(
-            "BNNN uses V0 when jumpUsesVX is disabled",
-            0xB234,
-            "JP V0, 0x234",
-            quirks
-        );
+        expectDisassembly("BNNN uses V0", 0xB234, "JP V0, 0x234", quirks);
     }
 
-    // Display-wait quirk.
+    // Display-wait and clip/wrap quirks.
     {
-        Quirks quirks = makeBaseQuirks();
-        quirks.displayWait = true;
+        Quirks waitOnly = makeBaseQuirks();
+        waitOnly.displayWait = true;
+        expectDisassembly("DRW wait + clip", 0xD125, "DRW V1, V2, 0x5 [WAIT] [clip]", waitOnly);
 
-        expectDisassembly(
-            "DRW announces display wait",
-            0xD125,
-            "DRW V1, V2, 0x5 [WAIT] [clip]",
-            quirks
-        );
+        Quirks wrapOnly = makeBaseQuirks();
+        wrapOnly.clipSprites = false;
+        expectDisassembly("DRW wrap", 0xD125, "DRW V1, V2, 0x5 [wrap]", wrapOnly);
+
+        Quirks both = makeBaseQuirks();
+        both.displayWait = true;
+        both.clipSprites = false;
+        expectDisassembly("DRW wait + wrap", 0xD125, "DRW V1, V2, 0x5 [WAIT] [wrap]", both);
     }
 
-    // Sprite clipping/wrapping quirk.
-    {
-        Quirks quirks = makeBaseQuirks();
-        quirks.clipSprites = false;
-
-        expectDisassembly(
-            "DRW announces wrapping when clipping is disabled",
-            0xD125,
-            "DRW V1, V2, 0x5 [wrap]",
-            quirks
-        );
-    }
-
-    // Verify that both DRW annotations can appear together.
-    {
-        Quirks quirks = makeBaseQuirks();
-        quirks.displayWait = true;
-        quirks.clipSprites = false;
-
-        expectDisassembly(
-            "DRW displays both wait and wrap annotations",
-            0xD125,
-            "DRW V1, V2, 0x5 [WAIT] [wrap]",
-            quirks
-        );
-    }
-
-    // FX55/FX65 increment I by X + 1 when enabled.
+    // FX55/FX65 increment I by X + 1 (boundaries: X=0, X=1, X=F).
     {
         Quirks quirks = makeBaseQuirks();
         quirks.loadStoreIncrementsI = true;
+        expectDisassembly("FX55 I+=1",  0xF055, "LD [I], V0 [I+=1]",  quirks);
+        expectDisassembly("FX65 I+=1",  0xF065, "LD V0, [I] [I+=1]",  quirks);
+        expectDisassembly("FX55 I+=2",  0xF155, "LD [I], V1 [I+=2]",  quirks);
+        expectDisassembly("FX65 I+=2",  0xF165, "LD V1, [I] [I+=2]",  quirks);
+        expectDisassembly("FX55 I+=16", 0xFF55, "LD [I], VF [I+=16]", quirks);
+        expectDisassembly("FX65 I+=16", 0xFF65, "LD VF, [I] [I+=16]", quirks);
+    }
 
-        expectDisassembly(
-            "FX55 announces I increment",
-            0xF155,
-            "LD [I], V1 [I+=2]",
-            quirks
-        );
-        expectDisassembly(
-            "FX65 announces I increment",
-            0xF165,
-            "LD V1, [I] [I+=2]",
-            quirks
-        );
-        expectDisassembly(
-            "FX55 announces full V0-VF range increment",
-            0xFF55,
-            "LD [I], VF [I+=16]",
-            quirks
-        );
-        expectDisassembly(
-            "FX65 announces full V0-VF range increment",
-            0xFF65,
-            "LD VF, [I] [I+=16]",
-            quirks
-        );
+    // Unrelated instructions must stay unchanged when all quirks are enabled.
+    {
+        const Quirks all = makeAllEnabledQuirks();
+        expectDisassembly("LD unaffected by quirks",  0x61AB, "LD V1, 0xAB",  all);
+        expectDisassembly("ADD unaffected by quirks", 0x8124, "ADD V1, V2",   all);
+        expectDisassembly("SUB unaffected by quirks", 0x8125, "SUB V1, V2",   all);
     }
 }
 
 void runFormattingTests() {
     const Quirks quirks = makeBaseQuirks();
-
-    expectDisassembly("Two-digit zero padding", 0x6000, "LD V0, 0x00", quirks);
-    expectDisassembly("Two-digit uppercase hex", 0x600F, "LD V0, 0x0F", quirks);
-    expectDisassembly("Three-digit zero padding", 0xA001, "LD I, 0x001", quirks);
-    expectDisassembly("Three-digit uppercase hex", 0xA0AF, "LD I, 0x0AF", quirks);
-    expectDisassembly("One-digit zero padding", 0xD000, "DRW V0, V0, 0x0 [clip]", quirks);
-    expectDisassembly("Four-digit invalid opcode", 0x8ABC, "INVALID 0x8ABC", quirks);
+    expectDisassembly("SYS zero padding",         0x0000, "SYS 0x000",              quirks);
+    expectDisassembly("Two-digit zero padding",   0x6000, "LD V0, 0x00",            quirks);
+    expectDisassembly("Two-digit uppercase hex",  0x600F, "LD V0, 0x0F",            quirks);
+    expectDisassembly("Three-digit zero padding", 0xA001, "LD I, 0x001",            quirks);
+    expectDisassembly("Three-digit uppercase hex",0xA0AF, "LD I, 0x0AF",            quirks);
+    expectDisassembly("One-digit zero padding",   0xD000, "DRW V0, V0, 0x0 [clip]", quirks);
+    expectDisassembly("Four-digit invalid opcode",0x8ABC, "INVALID 0x8ABC",         quirks);
 }
-
 
 void runRegisterNotationTests() {
     const Quirks quirks = makeBaseQuirks();
     const char* hexDigits = "0123456789ABCDEF";
 
-    // Verify every combination of X and Y uses CHIP-8 register notation V0..VF.
     for (unsigned int x = 0; x < 16; ++x) {
         for (unsigned int y = 0; y < 16; ++y) {
             const std::uint16_t opcode = static_cast<std::uint16_t>(
                 0x8000 | (x << 8) | (y << 4)
             );
-
             std::string expected = "LD V";
             expected += hexDigits[x];
             expected += ", V";
             expected += hexDigits[y];
-
-            expectDisassembly(
-                "Register names use hexadecimal digits",
-                opcode,
-                expected,
-                quirks
-            );
+            expectDisassembly("Register names use hex digits", opcode, expected, quirks);
         }
     }
 }
+
 void runControlFlowTests() {
     const Quirks quirks = makeBaseQuirks();
 
-    // Direct jumps.
-    expectControlFlow(
-        "JP has a direct destination",
-        0x1345, 0x0200,
-        ControlFlowType::Jump,
-        0x0345, 0, 0,
-        quirks
-    );
+    // Direct jumps & calls.
+    expectControlFlow("JP direct",   0x1345, 0x0200, ControlFlowType::Jump, 0x0345, 0, 0, quirks);
+    expectControlFlow("CALL direct", 0x2456, 0x0200, ControlFlowType::Call, 0x0456, 0, 0, quirks);
 
-    // Subroutine calls.
-    expectControlFlow(
-        "CALL has a direct destination",
-        0x2456, 0x0200,
-        ControlFlowType::Call,
-        0x0456, 0, 0,
-        quirks
-    );
+    // Conditional skips.
+    expectControlFlow("SE imm",   0x3105, 0x0200, ControlFlowType::ConditionalSkip, 0, 0x0202, 0x0204, quirks);
+    expectControlFlow("SNE imm",  0x4105, 0x0300, ControlFlowType::ConditionalSkip, 0, 0x0302, 0x0304, quirks);
+    expectControlFlow("SE reg",   0x5120, 0x0400, ControlFlowType::ConditionalSkip, 0, 0x0402, 0x0404, quirks);
+    expectControlFlow("SNE reg",  0x9120, 0x0500, ControlFlowType::ConditionalSkip, 0, 0x0502, 0x0504, quirks);
+    expectControlFlow("SKP",      0xE19E, 0x0600, ControlFlowType::ConditionalSkip, 0, 0x0602, 0x0604, quirks);
+    expectControlFlow("SKNP",     0xE1A1, 0x0700, ControlFlowType::ConditionalSkip, 0, 0x0702, 0x0704, quirks);
 
-    // Immediate conditional skips.
-    expectControlFlow(
-        "SE immediate has two possible next addresses",
-        0x3105, 0x0200,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0202, 0x0204,
-        quirks
-    );
-
-    expectControlFlow(
-        "SNE immediate has two possible next addresses",
-        0x4105, 0x0300,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0302, 0x0304,
-        quirks
-    );
-
-    // Register conditional skips.
-    expectControlFlow(
-        "SE registers has two possible next addresses",
-        0x5120, 0x0400,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0402, 0x0404,
-        quirks
-    );
-
-    expectControlFlow(
-        "SNE registers has two possible next addresses",
-        0x9120, 0x0500,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0502, 0x0504,
-        quirks
-    );
-
-    // Key conditional skips.
-    expectControlFlow(
-        "SKP has two possible next addresses",
-        0xE19E, 0x0600,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0602, 0x0604,
-        quirks
-    );
-
-    expectControlFlow(
-        "SKNP has two possible next addresses",
-        0xE1A1, 0x0700,
-        ControlFlowType::ConditionalSkip,
-        0, 0x0702, 0x0704,
-        quirks
-    );
-
-    // Dynamic jump.
-    expectControlFlow(
-        "BNNN is a dynamic jump",
-        0xB234, 0x0800,
-        ControlFlowType::DynamicJump,
-        0, 0, 0,
-        quirks
-    );
-
-    // Dynamic jump with the V0 quirk.
+    // Dynamic jump (both VX and V0 modes).
+    expectControlFlow("BNNN dynamic (VX)", 0xB234, 0x0800, ControlFlowType::DynamicJump, 0, 0, 0, quirks);
     {
         Quirks v0Quirks = quirks;
         v0Quirks.jumpUsesVX = false;
-
-        expectControlFlow(
-            "BNNN remains dynamic when using V0",
-            0xB234, 0x0800,
-            ControlFlowType::DynamicJump,
-            0, 0, 0,
-            v0Quirks
-        );
+        expectControlFlow("BNNN dynamic (V0)", 0xB234, 0x0800, ControlFlowType::DynamicJump, 0, 0, 0, v0Quirks);
     }
 
-    // Ordinary instructions.
-    expectControlFlow(
-        "LD immediate has no special control flow",
-        0x6105, 0x0200,
-        ControlFlowType::None,
-        0, 0, 0,
-        quirks
-    );
-
-    expectControlFlow(
-        "RET is not classified as a direct jump",
-        0x00EE, 0x0200,
-        ControlFlowType::None,
-        0, 0, 0,
-        quirks
-    );
-
-    // Invalid conditional skip encodings.
-    expectControlFlow(
-        "Invalid 5XYN is not a conditional skip",
-        0x5121, 0x0200,
-        ControlFlowType::None,
-        0, 0, 0,
-        quirks
-    );
-
-    expectControlFlow(
-        "Invalid 9XYN is not a conditional skip",
-        0x9121, 0x0200,
-        ControlFlowType::None,
-        0, 0, 0,
-        quirks
-    );
-
-    expectControlFlow(
-        "Invalid EXNN is not a conditional skip",
-        0xE100, 0x0200,
-        ControlFlowType::None,
-        0, 0, 0,
-        quirks
-    );
+    // Non-control-flow and ignored/invalid instructions.
+    expectControlFlow("LD imm",       0x6105, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("CLS",          0x00E0, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("RET",          0x00EE, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("SYS",          0x0123, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("LD V1, K",     0xF10A, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("Invalid 5XYN", 0x5121, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("Invalid 9XYN", 0x9121, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("Invalid EXNN", 0xE100, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
+    expectControlFlow("Invalid FXNN", 0xF1FF, 0x0200, ControlFlowType::None, 0, 0, 0, quirks);
 }
+
 } // namespace
 
 int main() {

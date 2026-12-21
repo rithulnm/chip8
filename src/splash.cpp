@@ -1,6 +1,5 @@
 #include "splash.hpp"
 #include "constants.hpp"
-#include "ui.hpp"
 #include <cmath>
 
 namespace{
@@ -255,5 +254,5 @@ void renderFault(SDL_Renderer* renderer, const char* message) {
 
     SDL_RenderSetLogicalSize(renderer, 0, 0);
 
-    finishImGuiFrame(renderer);
+    SDL_RenderPresent(renderer);
 }

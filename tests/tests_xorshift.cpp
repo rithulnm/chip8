@@ -1,108 +1,118 @@
 #include "xorshift.hpp"
+
+#include <cstdint>
 #include <iostream>
 
-static int failures = 0;
+namespace {
 
-static void check(const char* name, bool passed) {
-    if (passed) {
-        std::cout << "PASS: " << name << '\n';
+int testsRun = 0;
+int testsFailed = 0;
+
+void expect(bool condition, const char* testName) {
+    ++testsRun;
+    if (condition) {
+        return;
     }
-    else {
-        std::cout << "FAIL: " << name << '\n';
-        failures++;
-    }
+
+    ++testsFailed;
+    std::cerr << "FAIL: " << testName << '\n';
 }
 
+void runSameSeedTests() {
+    constexpr std::uint32_t seed = 12345;
+    Xorshift32 rng1(seed);
+    Xorshift32 rng2(seed);
+
+    expect(rng1.next() == rng2.next(), "Same seed: first number matches");
+    expect(rng1.next() == rng2.next(), "Same seed: second number matches");
+    expect(rng1.next() == rng2.next(), "Same seed: third number matches");
+}
+
+void runDifferentSeedTests() {
+    Xorshift32 rng1(12345);
+    Xorshift32 rng2(54321);
+
+    expect(rng1.next() != rng2.next(), "Different seeds produce different first outputs");
+}
+
+void runResetTests() {
+    Xorshift32 rng(12345);
+    const std::uint32_t first = rng.next();
+    const std::uint32_t second = rng.next();
+    const std::uint32_t third = rng.next();
+
+    rng.reset(12345);
+    expect(rng.next() == first, "Reset reproduces first number");
+    expect(rng.next() == second, "Reset reproduces second number");
+    expect(rng.next() == third, "Reset reproduces third number");
+}
+
+void runZeroSeedTests() {
+    Xorshift32 rng(0);
+    expect(rng.state == Xorshift32::FALLBACK_SEED, "Zero seed uses fallback");
+
+    const std::uint32_t number = rng.next();
+    expect(number != 0, "Zero seed generates nonzero number");
+    expect(rng.state == number, "State matches generated number after zero seed");
+
+    Xorshift32 resetRng(12345);
+    resetRng.reset(0);
+    expect(resetRng.state == Xorshift32::FALLBACK_SEED, "Reset with zero uses fallback");
+}
+
+void runStateAdvancementTests() {
+    Xorshift32 rng(12345);
+    const std::uint32_t oldState = rng.state;
+    const std::uint32_t number = rng.next();
+
+    expect(rng.state != oldState, "State changes after next()");
+    expect(number == rng.state, "Generated number equals new state");
+}
+
+void runNextByteTests() {
+    Xorshift32 rng1(12345);
+    Xorshift32 rng2(12345);
+
+    bool allMatch = true;
+    for (int i = 0; i < 16; ++i) {
+        const std::uint8_t byte = rng1.nextByte();
+        const std::uint8_t expected = static_cast<std::uint8_t>(rng2.next() >> 24);
+        if (byte != expected) {
+            allMatch = false;
+            break;
+        }
+    }
+    expect(allMatch, "nextByte returns upper 8 bits consistently across calls");
+}
+
+void runNeverZeroTests() {
+    Xorshift32 rng(12345);
+    bool stayedNonZero = true;
+    for (int i = 0; i < 1000; ++i) {
+        if (rng.next() == 0) {
+            stayedNonZero = false;
+            break;
+        }
+    }
+    expect(stayedNonZero, "Xorshift32 never produces zero over 1000 steps");
+}
+
+} // namespace
+
 int main() {
+    runSameSeedTests();
+    runDifferentSeedTests();
+    runResetTests();
+    runZeroSeedTests();
+    runStateAdvancementTests();
+    runNextByteTests();
+    runNeverZeroTests();
 
-    std::cout << "Same Seed\n" ;
-    {
-        uint32_t seed = 12345;
-
-        Xorshift32 rng1 (seed);
-        Xorshift32 rng2(seed);
-
-        check("First number matches", rng1.next() == rng2.next());
-        check("Second number matches", rng1.next() == rng2.next());
-        check("Third number matches", rng1.next() == rng2.next());
-
-    }
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "Reset\n" ;
-    {
-        Xorshift32 rng(12345);
-        std::uint32_t first = rng.next();
-        rng.next();
-        rng.next();
-
-        rng.reset(12345);
-
-        check("Reset reproduces first number", rng.next() == first);
-    }
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "Zero Seed\n";
-    {
-        Xorshift32 rng(0);
-
-        check("Zero seed uses fallback", rng.state == Xorshift32::FALLBACK_SEED);
+    if (testsFailed == 0) {
+        std::cout << "All " << testsRun << " xorshift tests passed.\n";
+        return 0;
     }
 
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "State Advancement\n";
-    {
-        Xorshift32 rng(12345);
-
-        std::uint32_t oldState = rng.state;
-        std::uint32_t number = rng.next();
-
-        check("State changes after next()", rng.state != oldState);
-        check("Generated number equals new state", number == rng.state); 
-    }
-
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "Zero Seed Generation\n";
-    {
-        Xorshift32 rng(0);
-
-        std::uint32_t number = rng.next();
-
-        check("Zero seed generates nonzero number", number != 0);
-        check("State matches generated number", rng.state == number);
-    }
-
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "Zero Reset\n";
-    {
-        Xorshift32 rng(12345);
-
-        rng.reset(0);
-
-        check("Reset with zero uses fallback",
-            rng.state == Xorshift32::FALLBACK_SEED);
-    }
-
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    std::cout << "Next Byte\n";
-    {
-        Xorshift32 rng1(12345);
-        Xorshift32 rng2(12345);
-
-        std::uint8_t byte = rng1.nextByte();
-        std::uint8_t expected =
-            static_cast<std::uint8_t>(rng2.next() >> 24);
-
-        check("nextByte returns upper 8 bits", byte == expected);
-    }
-
-    std::cout << "------------------------------------------------------------------------------------------------\n";
-
-    
-    std::cout << "\n" << failures << " test(s) failed.\n";
-    return failures != 0;
+    std::cerr << testsFailed << " of " << testsRun << " xorshift tests failed.\n";
+    return 1;
 }

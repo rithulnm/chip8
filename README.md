@@ -1,8 +1,10 @@
-# PELIT — CHIP-8 Emulator
+# PELIT — CHIP-8 Emulator & Debugger
 
-A CHIP-8 emulator written in **C++17** using **SDL2**.
+PELIT is a CHIP-8 emulator and debugger written in **C++17**, using **SDL2** and **Dear ImGui**.
 
-PELIT implements the core CHIP-8 instruction set, graphics, keypad input, timers, and sound. It also includes compatibility presets for different CHIP-8 interpreter behaviours.
+It implements the core CHIP-8 instruction set, graphics, keypad input, timers, and sound, alongside a debugger that supports deterministic execution, reverse stepping, breakpoints, and machine-state inspection.
+
+The project is designed to keep CPU emulation independent of the platform and debugging interface.
 
 ## Screenshots
 
@@ -32,23 +34,42 @@ PELIT implements the core CHIP-8 instruction set, graphics, keypad input, timers
 ## Gameplay Demo
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="600" alt="Brix gameplay demo">
+  <img src="docs/images/demo.gif" width="600" alt="PELIT gameplay demo">
 </p>
-
 
 ## Features
 
-- **64 × 32 monochrome display**
-- CHIP-8 CPU and instruction emulation
-- 16-key CHIP-8 keypad input
-- Delay and sound timers running at 60 Hz
-- 440 Hz square-wave buzzer audio
-- Compatibility presets: `chip8`, `chip48`, `schip`, and `custom`
-- Pause, resume, speed adjustment, and ROM reset
-- CPU fault handling for invalid instructions, memory access, and stack errors
-- Command-line ROM loading
-- SDL2-based graphics, keyboard input, and audio
-- CPU implementation separated from the SDL2 platform layer
+### CHIP-8 Emulator
+
+- 64 × 32 monochrome display.
+- CHIP-8 CPU and instruction emulation.
+- 16-key CHIP-8 keypad input.
+- Delay and sound timers running at 60 Hz.
+- 440 Hz square-wave buzzer audio.
+- Compatibility presets: `chip8`, `chip48`, `schip`, and `custom`.
+- Pause, resume, speed adjustment, and ROM reset.
+- CPU fault handling for invalid instructions, memory access, and stack errors.
+- Deterministic random-number generation with configurable seeds.
+
+### Debugger
+
+- **Instruction disassembly:** View decoded instructions, addresses, opcodes, and control-flow information.
+- **Breakpoints:** Set and remove instruction breakpoints directly from the disassembly view.
+- **Conditional breakpoints:** Pause execution when a selected register satisfies a comparison against a specified value.
+- **Memory-write breakpoints:** Pause when a selected memory address is written to.
+- **Reverse execution:** Step backward and forward through recorded execution history.
+- **Deterministic history:** Restore previous machine states and replay recorded execution.
+- **Register inspection:** Monitor general-purpose registers, special registers, timers, and the stack.
+- **Memory inspection:** Browse all memory, ROM memory, and interpreter memory. Inspect individual bytes and manage memory-write breakpoints.
+- **Watch expressions:** Monitor registers and memory addresses, including changes in their values.
+- **Execution controls:** Pause, resume, reset, adjust execution speed, and navigate execution history.
+
+### Architecture
+
+- CPU and debugger backend separated from SDL2 and ImGui.
+- Machine-state serialization and restoration.
+- State hashing for validating deterministic execution.
+- Modular UI panels and debugger workspace tabs.
 
 ## Requirements
 
@@ -56,11 +77,12 @@ The build instructions below use **Windows with MSYS2 MinGW64**.
 
 You will need:
 
-- A C++17-compatible compiler
-- CMake 3.20 or newer
-- Ninja
-- SDL2
-- MSYS2 MinGW64 environment
+- A C++17-compatible compiler.
+- CMake 3.20 or newer.
+- Ninja.
+- SDL2.
+- Dear ImGui source files in `external/imgui`.
+- MSYS2 MinGW64 environment.
 
 ## Build
 
@@ -75,7 +97,7 @@ pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-
 ### 2. Clone the repository
 
 ```bash
-git clone https://github.com/rithulnm/chip8.git
+git clone --recurse-submodules https://github.com/rithulnm/chip8.git
 cd chip8
 ```
 
@@ -88,32 +110,32 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-This configures the project with CMake and builds the emulator and CPU test executable.
+This builds the PELIT application and the test executables.
 
-## Run PELIT
+## Running PELIT
 
-PELIT loads CHIP-8 ROM files (.ch8). The repository includes a few original ROMs used for development and demonstration. Third-party game ROMs are not bundled and must be obtained separately.
+PELIT loads CHIP-8 ROM files (`.ch8`). The repository includes a small ROM used for testing debugger execution history. Other CHIP-8 programs must be obtained separately.
 
 ### 1. Get a CHIP-8 ROM
 
 Here are two sources for finding CHIP-8 programs:
 
-- [**CHIP-8 Community Archive**](https://github.com/JohnEarnest/chip8Archive) — a community archive of CHIP-8 programs. The repository places its contents under the CC0 licence. You can browse its [compiled ROM files](https://github.com/JohnEarnest/chip8Archive/tree/master/roms).
-- [**Zophar's Domain — CHIP-8 Games Pack**](https://www.zophar.net/pdroms/chip8/chip-8-games-pack.html) — a collection listed by its distributor as public domain. It includes classic games such as Pong, Tetris, and Invaders.
+- [**CHIP-8 Community Archive**](https://github.com/JohnEarnest/chip8Archive) — a community archive of CHIP-8 programs. You can browse its [compiled ROM files](https://github.com/JohnEarnest/chip8Archive/tree/master/roms).
+- [**Zophar's Domain — CHIP-8 Games Pack**](https://www.zophar.net/pdroms/chip8/chip-8-games-pack.html) — a collection listed by its distributor as public domain.
 
 For the Community Archive:
 
 1. Open the GitHub repository.
 2. Select **Code → Download ZIP** and extract the downloaded archive.
 3. Open the archive's `roms` directory.
-4. Check `programs.json` in the archive to identify programs marked with `"platform": "chip8"`.
-5. Choose a compiled `.ch8` file from the `roms` directory.
+4. Check `programs.json` to identify programs marked with `"platform": "chip8"`.
+5. Choose a compiled `.ch8` file.
 
-Prefer standard `chip8` programs. PELIT does not implement the full Super-CHIP or XO-CHIP instruction sets.
+Prefer standard CHIP-8 programs. PELIT does not implement the full Super-CHIP or XO-CHIP instruction sets.
 
 ### 2. Place the ROM
 
-If the roms directory does not already exist, create it:
+Create a `roms` directory if it does not already exist:
 
 ```bash
 mkdir -p roms
@@ -121,30 +143,15 @@ mkdir -p roms
 
 Copy the downloaded `.ch8` file into this directory.
 
-Your project should now look something like this:
-
-```text
-chip8/
-├── build/
-├── roms/
-│   └── your-game.ch8
-├── src/
-├── tests/
-├── CMakeLists.txt
-└── README.md
-```
-
-`your-game.ch8` is an example filename. Use the actual filename of the ROM you downloaded.
-
-### 3. Launch the game
-
-From the PELIT project directory:
+### 3. Launch PELIT
 
 ```bash
 ./build/chip8.exe roms/your-game.ch8
 ```
 
-To select a compatibility preset:
+### Command-line options
+
+**Select a compatibility preset:**
 
 ```bash
 ./build/chip8.exe roms/your-game.ch8 --preset chip8
@@ -152,51 +159,131 @@ To select a compatibility preset:
 
 Available presets:
 
-| Preset   | Description                                              |
-| -------- | -------------------------------------------------------- |
-| `chip8`  | Original CHIP-8 interpreter behaviour                    |
-| `chip48` | CHIP-48-style interpreter behaviour; default             |
-| `schip`  | Alias for `chip48`; does not add full Super-CHIP support |
-| `custom` | Custom preset                                            |
+| Preset | Description |
+|---|---|
+| `chip8` | Original CHIP-8 interpreter behaviour |
+| `chip48` | CHIP-48-style interpreter behaviour; default |
+| `schip` | Alias for `chip48`; does not add full Super-CHIP support |
+| `custom` | Custom preset |
 
-The default preset is `chip48`.
+**Set a deterministic random seed:**
 
-Some ROMs rely on specific interpreter quirks. When a game behaves incorrectly, try another compatibility preset.
+```bash
+./build/chip8.exe roms/your-game.ch8 --seed 12345
+```
 
-**ROM licensing:** ROMs are separate from PELIT. Check the licence and attribution requirements of individual programs before redistributing them. PELIT does not claim ownership of third-party games.
+The seed controls the emulator's xorshift32 random-number generator. Providing the same initial seed and inputs allows execution to be reproduced.
+
+Both options can be combined:
+
+```bash
+./build/chip8.exe roms/your-game.ch8 --preset chip48 --seed 12345
+```
 
 ## Controls
 
-| Key            | Action                   |
-| -------------- | ------------------------ |
-| `P`            | Pause / resume           |
-| `=`            | Increase emulation speed |
-| `-`            | Decrease emulation speed |
-| `Backspace`    | Reset the current ROM    |
-| `Window close` | Exit PELIT               |
+### Emulator and debugger controls
 
-The PC keyboard is also mapped to the 16-key CHIP-8 keypad.
+| Key | Action |
+|---|---|
+| `P` | Pause / resume |
+| `[` | Step backward |
+| `]` | Step forward |
+| `Backspace` | Reset the current ROM |
+| `-` | Decrease execution speed |
+| `=` | Increase execution speed |
+| `Window close` | Exit PELIT |
+
+The execution speed can also be adjusted using the controls in the debugger interface.
+
+### CHIP-8 keypad
+
+The PC keyboard is mapped to the 16-key CHIP-8 keypad:
 
 | CHIP-8 keypad | PC keyboard |
-| ------------- | ----------- |
-| `1 2 3 C`     | `1 2 3 4`   |
-| `4 5 6 D`     | `Q W E R`   |
-| `7 8 9 E`     | `A S D F`   |
-| `A 0 B F`     | `Z X C V`   |
+|---|---|
+| `1 2 3 C` | `1 2 3 4` |
+| `4 5 6 D` | `Q W E R` |
+| `7 8 9 E` | `A S D F` |
+| `A 0 B F` | `Z X C V` |
 
-## Running the tests
+## Debugger Overview
 
-Build the project, then run the CPU test executable:
+The debugger workspace contains four tabs:
+
+- **Watch:** Add register or memory expressions to monitor their current and previous values.
+- **Disassembly:** Inspect decoded instructions and control flow, navigate addresses, and manage instruction breakpoints.
+- **Registers:** Inspect general-purpose registers, special registers, timers, and stack contents.
+- **Memory:** Browse memory regions, inspect selected bytes, and manage memory-write breakpoints.
+
+### Breakpoints
+
+Instruction breakpoints can be toggled directly in the disassembly view.
+
+Conditional breakpoints support the following comparison operators:
+
+- `==` Equal
+- `!=` Not equal
+- `<` Less than
+- `>` Greater than
+- `<=` Less than or equal
+- `>=` Greater than or equal
+
+Conditions can be configured against general-purpose and special registers.
+
+Memory-write breakpoints can be added to individual addresses from the Memory tab. Execution pauses when the selected address is written.
+
+### Execution History
+
+PELIT records machine-state changes and input state during execution.
+
+The debugger supports:
+
+- Stepping backward through recorded execution.
+- Stepping forward through recorded execution.
+- Restoring previous machine states.
+- Replaying recorded execution deterministically.
+- Continuing execution from an earlier point, creating a new history branch.
+
+The execution history has a maximum capacity of **10,000 records**.
+
+## Running the Tests
+
+Build the project first:
+
+```bash
+cmake --build build
+```
+
+Run the test executables individually:
 
 ```bash
 ./build/chip8_tests.exe
+./build/xorshift_tests.exe
+./build/hash_tests.exe
+./build/disassembler_tests.exe
+./build/breakpoint_tests.exe
 ```
 
-The CPU tests cover instruction execution, arithmetic, flags, stack operations, keypad input, memory operations, and other core functionality.
+Alternatively, run the registered tests through CTest:
 
-To run the Timendus tests, download the ROMs separately from the [official Timendus CHIP-8 test suite](https://github.com/Timendus/chip8-test-suite).
+```bash
+ctest --test-dir build --output-on-failure
+```
 
-The following tests have been verified:
+The test suites cover:
+
+- CHIP-8 instruction execution and CPU behaviour.
+- Xorshift32 random-number generation.
+- Machine-state hashing and restoration.
+- Instruction disassembly and control-flow analysis.
+- Breakpoint behaviour.
+
+### CHIP-8 Compatibility Testing
+
+To test compatibility with established CHIP-8 behaviour, PELIT has been tested with the [Timendus CHIP-8 test suite](https://github.com/Timendus/chip8-test-suite).
+
+Verified tests include:
 
 - IBM Logo
 - Corax+ Opcode Test
@@ -207,40 +294,80 @@ The following tests have been verified:
 
 Real-game testing has included Pong, Space Invaders, Tetris, and Breakout.
 
-## Project structure
+## Project Structure
 
 ```text
 chip8/
 ├── src/
+│   ├── ui/
+│   │   ├── disassembly_tab.cpp
+│   │   ├── disassembly_tab.hpp
+│   │   ├── memory_tab.cpp
+│   │   ├── memory_tab.hpp
+│   │   ├── panels.cpp
+│   │   ├── panels.hpp
+│   │   ├── registers_tab.cpp
+│   │   ├── registers_tab.hpp
+│   │   ├── ui_common.hpp
+│   │   ├── watch_tab.cpp
+│   │   └── watch_tab.hpp
+│   ├── audio.cpp
+│   ├── audio.hpp
 │   ├── constants.hpp
 │   ├── cpu.cpp
 │   ├── cpu.hpp
+│   ├── disassembler.cpp
+│   ├── disassembler.hpp
+│   ├── events.cpp
+│   ├── events.hpp
 │   ├── fonts.hpp
+│   ├── input.hpp
+│   ├── machine.cpp
+│   ├── machine.hpp
 │   ├── main.cpp
 │   ├── platform.cpp
-│   └── platform.hpp
+│   ├── platform.hpp
+│   ├── splash.cpp
+│   ├── splash.hpp
+│   ├── ui.cpp
+│   ├── ui.hpp
+│   └── xorshift.hpp
 ├── tests/
-│   └── test_cpu.cpp
+│   ├── test_cpu.cpp
+│   ├── test_breakpoint.cpp
+│   ├── test_disassembler.cpp
+│   ├── test_hash.cpp
+│   └── tests_xorshift.cpp
 ├── docs/
-│   ├── devlog.md
-│   └── notes.md
+│   ├── images/
+│   │   ├── boot.png
+│   │   ├── demo.gif
+│   │   ├── dinorun.png
+│   │   ├── spaceInvaders.png
+│   │   └── tetris.png
+│   ├── debuggerDevlog.md
+│   ├── debuggerNotes.md
+│   ├── emulatorDevlog.md
+│   └── emulatorNotes.md
 ├── roms/
-│   ├── d011.ch8
-│   ├── faultTest.ch8
-│   ├── pelit_splash.ch8
-│   ├── rom1.ch8
-│   ├── rom2.ch8
-│   ├── rom3.ch8
-│   └── smiley_rom.ch8
 ├── CMakeLists.txt
-├── .gitignore
+├── LICENSE
 └── README.md
 ```
 
-- **CPU:** Instruction decoding and CHIP-8 emulation, independent of SDL2.
-- **Platform:** SDL2 window, rendering, keyboard input, and audio.
-- **Main:** Application setup, ROM execution loop, and command-line handling.
-- **Tests:** Standalone CPU tests.
+### Main Components
+
+| Component | Responsibility |
+|---|---|
+| `cpu` | CHIP-8 CPU, instruction execution, registers, memory, timers, and display state |
+| `machine` | Deterministic execution, state serialization, hashing, history, and breakpoints |
+| `disassembler` | Opcode decoding and control-flow information |
+| `platform` | SDL2 window, renderer, and platform initialization |
+| `audio` | SDL2 audio initialization and sound generation |
+| `events` | SDL event handling, keyboard input, and execution controls |
+| `splash` | Startup splash screen and CPU fault screen |
+| `ui` | ImGui initialization, frame coordination, and rendering |
+| `ui/` | Debugger panels and workspace tabs |
 
 ## Limitations
 
@@ -248,7 +375,6 @@ chip8/
 - Full Super-CHIP and XO-CHIP support is not implemented.
 - The `schip` preset is only an alias for `chip48`; it does not enable Super-CHIP instructions or display modes.
 - Third-party game ROMs must be obtained separately.
-
 
 ## License
 

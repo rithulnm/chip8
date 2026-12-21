@@ -5,3 +5,10 @@ build/
 games/
 tests/*.ch8
 imgui.ini
+Testing/
+dev-roms-backup/
+*.obj
+*.dll
+*.lib
+*.pdb
+build-*/

@@ -323,20 +323,19 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
         }
 
-        beginImGuiFrame(cpu, breakpoints, history, selectedMemoryAddress, 
-            controls, memoryWriteBreakpointHit, memoryWriteBreakpointAddress, uiState);
-
-        if (previousPaused && !controls.isPaused) {
-            onResume();
-        }
-
-        previousPaused = controls.isPaused;
-
         if (cpu.fault != CPUFault::None) {
             setSound(false);
             renderFault(renderer, getFaultMessage(cpu.fault));
         }
         else {
+            beginImGuiFrame(cpu, breakpoints, history, selectedMemoryAddress,
+                controls, memoryWriteBreakpointHit, memoryWriteBreakpointAddress, uiState);
+
+            if (previousPaused && !controls.isPaused) {
+                onResume();
+            }
+            previousPaused = controls.isPaused;
+
             setSound(!controls.isPaused && cpu.soundTimer > 0);
             render(renderer);
         }

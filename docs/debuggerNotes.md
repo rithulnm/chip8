@@ -1,34 +1,49 @@
-# PELIT Debugger Notes
+# PELIT Debugger — Technical Notes
 
 ## 1. Purpose
 
-The PELIT debugger extends the existing CHIP-8 emulator with the ability to inspect and navigate machine execution.
+The PELIT debugger extends the CHIP-8 emulator with tools to inspect, control, and navigate machine execution.
 
-The main goals are:
+Its main capabilities are:
 
-- Execute one instruction at a time.
-- Pause and resume execution.
-- Inspect machine state.
-- Set breakpoints.
-- Move backward and forward through execution history.
-- Restore previous machine states.
-- Replay recorded execution deterministically.
-- Save and reproduce execution sessions.
+- Instruction-by-instruction execution.
+- Pause and resume controls.
+- Machine-state inspection.
+- Instruction and conditional breakpoints.
+- Memory-write breakpoints.
+- Reverse and forward execution.
+- Deterministic restoration of previously recorded states.
+- Disassembly and control-flow inspection.
+- Register, memory, and watch inspection.
 
-The main technical focus is deterministic execution and reverse execution, not just a debugging interface.
+The central engineering goal is to make execution reversible and reproducible without coupling the CPU implementation to SDL2 or the graphical debugger.
 
 ---
 
 ## 2. Core design principles
 
-- Keep the existing CPU implementation largely independent of the debugger.
-- Keep CPU execution separate from SDL and the debugging interface.
-- Make execution deterministic so the same initial state and inputs produce the same results.
-- Preserve input state as part of execution history.
-- Capture state changes caused by instructions and frame boundaries.
-- Prefer storing state differences over complete snapshots after every instruction.
-- Introduce full snapshots only if history navigation becomes too slow.
-- Keep the architecture simple enough to understand and maintain.
+The debugger follows these principles:
+
+- Keep CPU execution separate from SDL2 and ImGui.
+- Keep compatibility configuration separate from changing execution state.
+- Make execution deterministic by preserving all execution-relevant state.
+- Record input state alongside machine-state changes.
+- Store differences between states rather than complete snapshots after every instruction.
+- Allow history navigation without executing instructions again.
+- Keep the implementation understandable and avoid unnecessary abstractions.
+- Ensure UI inspection and navigation do not modify the actual CPU execution state.
+
+### Main components
+
+| Component | Responsibility |
+|---|---|
+| `cpu` | CHIP-8 CPU and instruction execution |
+| `machine` | Deterministic execution, state serialization, history, and breakpoints |
+| `disassembler` | Opcode decoding and control-flow analysis |
+| `input` | CHIP-8 keypad input representation |
+| `events` | SDL event handling and execution controls |
+| `ui` | ImGui initialization, frame coordination, and rendering |
+| `ui/` | Debugger panels and workspace tabs |
 
 ---
 
@@ -37,7 +52,7 @@ The main technical focus is deterministic execution and reverse execution, not j
 A deterministic emulator should produce the same machine state when given:
 
 1. The same initial machine state.
-2. The same sequence of instructions.
+2. The same instruction sequence.
 3. The same input events.
 4. The same timing and boundary events.
 5. The same random-number generator state.
@@ -46,18 +61,22 @@ Random instructions must also be reproducible.
 
 ### RNG
 
-- The emulator uses a xorshift32 random-number generator.
+PELIT uses a xorshift32 random-number generator.
+
 - Its state is stored in `cpu.rng.state`.
-- The RNG state is included in machine-state hashing and serialization.
+- The RNG state is included in machine-state serialization.
+- The RNG state is included in machine-state hashing.
 - Restoring the RNG state allows subsequent random instructions to reproduce the same sequence.
+
+This is important because restoring registers and memory without restoring the RNG would not reproduce the same execution.
 
 ### Deterministic history
 
-The history system records state changes and input information so that previously recorded execution can be restored.
+The history system records state changes and input information.
 
-Forward navigation through existing history does not execute the CPU instruction again. Instead, it reapplies the changes stored in the corresponding `StepRecord`.
+Forward navigation through existing history does not execute the CPU instruction again. Instead, it reapplies the previously recorded changes.
 
-This distinction ensures that replaying an existing history record restores the exact previously recorded state.
+This distinction allows the debugger to restore the exact state that was previously reached.
 
 ---
 
@@ -67,14 +86,26 @@ Execution is divided into instruction steps and frame boundaries.
 
 ### `step()`
 
-- Executes one instruction when the CPU is ready.
-- Tracks retired instructions within the current frame.
-- Checks whether the frame has reached its instruction budget.
-- Processes a boundary when necessary.
-- Returns whether a boundary was reached.
-- Reports whether an instruction was actually executed through the optional `instructionExecuted` parameter.
+```cpp
+bool step(
+    CPU& cpu,
+    std::uint32_t K,
+    InputSample& sample,
+    bool* instructionExecuted = nullptr
+);
+```
 
-A call to `step()` does not necessarily execute an instruction. It may process a frame boundary instead.
+Responsibilities:
+
+- Execute an instruction when the CPU is ready.
+- Track retired instructions within the current frame.
+- Check whether the frame instruction budget has been reached.
+- Process a frame boundary when necessary.
+- Report whether an instruction was actually executed through `instructionExecuted`.
+
+The return value indicates whether a frame boundary was reached.
+
+A call to `step()` does not necessarily execute an instruction. It may process a boundary instead.
 
 ### `boundary()`
 
@@ -99,7 +130,7 @@ Execution can be blocked by:
 - Waiting for a keypress.
 - Waiting for a display update.
 
-The current blocked-state check is based on:
+The blocked-state condition is:
 
 ```cpp
 cpu.fault != CPUFault::None ||
@@ -113,7 +144,7 @@ Blocked execution is handled separately from normal instruction retirement.
 
 ## 5. Input representation
 
-Input is represented using the `inputSample` structure.
+Input is represented using `InputSample`.
 
 It contains:
 
@@ -127,26 +158,26 @@ Held-key state and new keypress events are different:
 - A held key remains active while physically pressed.
 - A pressed event represents a new keydown event.
 
-This distinction is important for reproducing input during replay.
-
 The boundary processes the input sample and consumes its pressed events.
 
 ### Input history
 
 Each `StepRecord` stores:
 
-- `inputBefore`: the input sample before execution.
-- `inputAfter`: the input sample after execution.
+- `inputBefore`
+- `inputAfter`
 
 This allows backward and forward navigation to restore both the machine state and the external input sample.
+
+Without input restoration, replaying a machine state could produce different results when waiting for or responding to keypad input.
 
 ---
 
 ## 6. Machine-state representation
 
-The debugger needs to capture all information required to restore execution exactly.
+The debugger must capture all information required to restore execution.
 
-The serialized execution state currently includes:
+The serialized execution state currently contains 6246 bytes.
 
 | Component | Representation | Size |
 |---|---|---:|
@@ -172,9 +203,9 @@ The serialized execution state currently includes:
 
 Execution state is serialized.
 
-Configuration such as compatibility quirks is not included because it is machine configuration rather than changing execution state.
+Compatibility configuration, such as interpreter quirks, is not included because it represents machine configuration rather than changing execution state.
 
-A restored state assumes the same relevant configuration is still active.
+A restored state assumes the same relevant configuration remains active.
 
 ---
 
@@ -182,20 +213,18 @@ A restored state assumes the same relevant configuration is still active.
 
 `hashState()` calculates a 64-bit hash representing the current machine execution state.
 
-The implementation uses the FNV-1a hashing algorithm.
+The implementation uses FNV-1a.
 
 ### Purpose
 
 - Detect whether two machine states differ.
-- Verify that serialization and restoration work correctly.
+- Verify serialization and restoration.
 - Test deterministic execution.
 - Validate reverse and forward history navigation.
 
 The hash includes the same execution-state fields as serialization.
 
-### Hash implementation
-
-The FNV-1a implementation uses:
+### Hash constants
 
 - Offset basis: `14695981039346656037`
 - Prime: `0x100000001b3`
@@ -221,8 +250,8 @@ Serialization converts machine state into a sequence of bytes.
 
 - Takes a CPU and a serialized state.
 - Checks that the serialized state has the expected size.
-- Reads the values in the same order used by `saveState()`.
-- Restores the machine execution state.
+- Reads values in the same order used by `saveState()`.
+- Restores machine execution state.
 - Returns false if the serialized size is invalid.
 
 ### Serialization helpers
@@ -248,12 +277,12 @@ The debugger records changes caused by execution.
 
 Instead of storing a complete 6246-byte state after every execution step, the implementation uses diff-based recording.
 
-### `byteChange`
+### `ByteChange`
 
-A `byteChange` represents one changed byte in the serialized machine state.
+A `ByteChange` represents one changed byte in the serialized machine state.
 
 ```cpp
-struct byteChange {
+struct ByteChange {
     std::uint16_t index = 0;
     std::uint8_t before = 0;
     std::uint8_t after = 0;
@@ -270,26 +299,30 @@ Storing both values allows the same change to be applied in either direction.
 
 ### `StepRecord`
 
-A `StepRecord` represents the state changes associated with one call to the execution system.
+A `StepRecord` represents the state changes associated with one execution step.
 
 ```cpp
 struct StepRecord {
-    std::vector<byteChange> changes;
+    std::vector<ByteChange> changes;
+    std::vector<std::uint16_t> memoryWrites;
     bool instructionExecuted = false;
 
-    inputSample inputBefore;
-    inputSample inputAfter;
+    InputSample inputBefore;
+    InputSample inputAfter;
 };
 ```
 
 It stores:
 
-- All changed bytes.
+- Changed serialized-state bytes.
+- Memory addresses written during the instruction.
 - Whether an instruction was executed.
-- The input sample before execution.
-- The input sample after execution.
+- Input state before execution.
+- Input state after execution.
 
 A record may represent an instruction step or a boundary-only step.
+
+The `memoryWrites` field also allows memory-write breakpoint information to be restored during forward history navigation.
 
 ### `compareStates()`
 
@@ -300,7 +333,7 @@ The function:
 1. Receives the state before execution.
 2. Receives the state after execution.
 3. Compares their bytes.
-4. Creates a `byteChange` for every differing byte.
+4. Creates a `ByteChange` for every differing byte.
 5. Returns the resulting `StepRecord`.
 
 Unchanged bytes are not stored.
@@ -309,18 +342,21 @@ Unchanged bytes are not stored.
 
 Records a new execution step.
 
-The process is:
+The process:
 
-1. Save the input sample before execution.
-2. Capture the machine state using `saveState()`.
-3. Execute through `step()`.
-4. Capture the machine state again.
-5. Compare the before and after states.
-6. Store the instruction-execution result.
-7. Store the input samples before and after execution.
-8. Append the resulting record to history when there is an execution, input or state change.
+1. Saves the input sample before execution.
+2. Captures the machine state using `saveState()`.
+3. Executes through `step()`.
+4. Captures the machine state again.
+5. Compares the before and after states.
+6. Stores the instruction-execution result.
+7. Stores memory-write information when an instruction executes.
+8. Stores the input samples before and after execution.
+9. Appends the record when execution, input, or machine state changes.
 
 If no instruction executes and nothing changes, an unnecessary empty record is not added.
+
+When recording new execution from an earlier history position, the old future is discarded before the new record is appended.
 
 The function returns whether a frame boundary was reached.
 
@@ -334,7 +370,7 @@ History is represented by the `History` structure.
 constexpr std::size_t HISTORY_LIMIT = 10000;
 
 struct History {
-    std::vector<StepRecord> records;
+    std::deque<StepRecord> records;
     std::size_t cursor = 0;
 };
 ```
@@ -374,6 +410,7 @@ The process:
 3. Applies each changed byte's `before` value.
 4. Restores `inputBefore`.
 5. Decrements the cursor.
+6. Clears transient memory-write information.
 
 This restores the previous machine state without executing the CPU instruction again.
 
@@ -387,9 +424,10 @@ The process:
 2. Gets the record at the current cursor.
 3. Applies each changed byte's `after` value.
 4. Restores `inputAfter`.
-5. Increments the cursor.
+5. Restores the record's memory-write information.
+6. Increments the cursor.
 
-This reproduces the exact previously recorded machine state.
+This reproduces the previously recorded machine state.
 
 ### Branching
 
@@ -413,9 +451,9 @@ A -> B -> C -> X
 
 `recordStep()` handles this by erasing records from the current cursor to the end before appending the new record.
 
-This prevents two conflicting futures from existing in the same linear history.
+This prevents conflicting futures from existing in the same linear history.
 
-The current keyboard forward-step control replays existing future records first. It does not force a branch.
+The forward-step control replays existing future records first. It does not force a branch.
 
 ### Bounded history
 
@@ -426,8 +464,6 @@ When a new record causes the limit to be exceeded:
 1. The oldest record is removed.
 2. The history cursor is decremented.
 3. The remaining records retain their relative order.
-
-At the live head, the history stays at 10,000 records while older history is continuously discarded.
 
 This creates a sliding window of recent execution history.
 
@@ -445,31 +481,34 @@ This is implemented.
 - `stepBack()` applies previous values.
 - `stepForward()` applies subsequent values.
 - Input samples are restored alongside machine state.
-- Forward navigation does not execute the CPU instructions again.
+- Forward navigation does not execute CPU instructions again.
 
 This allows exact navigation through already recorded execution.
 
 ### Full execution-session replay
 
-This is not yet implemented.
+This is not implemented.
 
-A replay system should eventually reproduce an entire execution session from its initial conditions.
+A complete replay system would reproduce an entire execution session from its initial conditions.
 
-It will require:
+It would require:
 
 - Initial machine state.
 - Initial RNG state.
 - Recorded input samples.
 - Consistent execution and boundary ordering.
 - A defined replay file format.
+- Saving and loading replay data.
 
-The history system provides a foundation for this, but saving and loading replay files remains future work.
+The existing history system provides a foundation for this, but replay-file saving and loading remain future work.
 
 ### Timing considerations
 
-State-affecting frame-boundary changes, such as timer updates and frame counters, are included in the machine-state differences.
+State-affecting frame-boundary changes, such as timer updates and frame counters, are included in machine-state differences.
 
-The runtime's wall-clock scheduling and frame pacing are separate from the recorded state. A future replay-file implementation will need to define how timing and boundary events are reproduced.
+Runtime wall-clock scheduling and frame pacing are separate from recorded state.
+
+A future replay-file implementation will need to define how timing and boundary events are reproduced.
 
 ---
 
@@ -479,12 +518,32 @@ The debugger includes a CHIP-8 disassembler.
 
 ### Implementation
 
-- Added `disassembler.hpp` and `disassembler.cpp`.
-- Implemented `disassemble()` to convert CHIP-8 opcodes into readable instruction strings.
-- Added uppercase hexadecimal formatting and zero-padded opcode values.
-- Added register formatting from `V0` through `VF`.
-- Added invalid-opcode formatting.
-- Included compatibility-quirk annotations where instruction behaviour depends on the selected preset.
+- `disassembler.hpp` and `disassembler.cpp`.
+- `disassemble()` converts CHIP-8 opcodes into readable instruction strings.
+- Uppercase hexadecimal formatting and zero-padded opcode values.
+- Register formatting from `V0` through `VF`.
+- Invalid-opcode formatting.
+- Compatibility-quirk annotations where instruction behaviour depends on the selected preset.
+
+### Control-flow analysis
+
+`getControlFlow()` returns a `ControlFlowInfo` describing the control-flow behaviour of an instruction.
+
+Supported categories:
+
+- `None`
+- `Jump`
+- `Call`
+- `ConditionalSkip`
+- `DynamicJump`
+
+The returned information can include:
+
+- A static target address.
+- The next sequential address.
+- The address reached after a conditional skip.
+
+Dynamic jumps are identified separately because their destination depends on register state.
 
 ### Examples of annotations
 
@@ -495,38 +554,171 @@ The debugger includes a CHIP-8 disassembler.
 
 ### Testing
 
-All 323 disassembler tests passed.
+The disassembler test suite covers:
+
+- Instruction decoding.
+- Invalid opcodes.
+- Compatibility quirks.
+- Formatting.
+- Register notation.
+- Control-flow classification.
+
+The latest development test count recorded for this suite is 338 passing tests.
 
 ---
 
-## 13. Runtime integration
+## 13. Breakpoint system
 
-The execution-history system is integrated into the emulator's main runtime loop.
+Breakpoints are managed by the `Breakpoints` structure.
+
+```cpp
+struct Breakpoints {
+    std::vector<std::uint16_t> addresses;
+    std::vector<BPCondition> conditions;
+    std::vector<std::uint16_t> memoryWriteAddresses;
+};
+```
+
+The system supports three related forms of breakpoint behaviour.
+
+### Instruction breakpoints
+
+An instruction breakpoint pauses execution when the CPU reaches a selected address.
+
+Functions:
+
+- `addBreakpoint()`
+- `removeBreakpoint()`
+- `hasBreakpoint()`
+
+Duplicate addresses are not added.
+
+Removing an instruction breakpoint also clears its associated condition.
+
+### Conditional breakpoints
+
+A conditional breakpoint associates a comparison condition with an instruction address.
+
+```cpp
+enum class ConditionOperator {
+    Equal,
+    NotEqual,
+    Less,
+    Greater,
+    LessEqual,
+    GreaterEqual
+};
+
+struct BPCondition {
+    std::uint16_t address = 0;
+    std::uint8_t registerIndex = 0;
+    ConditionOperator operation = ConditionOperator::Equal;
+    std::uint16_t value = 0;
+};
+```
+
+Supported comparison operators:
+
+| Operator | Meaning |
+|---|---|
+| `==` | Equal |
+| `!=` | Not equal |
+| `<` | Less than |
+| `>` | Greater than |
+| `<=` | Less than or equal |
+| `>=` | Greater than or equal |
+
+The condition can reference:
+
+- `V0` through `VF`.
+- `I`.
+- `PC`.
+- `SP`.
+- Delay timer.
+- Sound timer.
+
+Functions:
+
+- `setBreakpointCondition()`
+- `clearBreakpointCondition()`
+- `breakpointMatches()`
+
+Setting a condition ensures that an instruction breakpoint exists at the corresponding address.
+
+A condition replaces any existing condition at that address.
+
+An unconditional breakpoint has no associated condition.
+
+### Memory-write breakpoints
+
+Memory-write breakpoints pause execution when a selected memory address is written.
+
+Functions:
+
+- `addMemoryWriteBreakpoint()`
+- `removeMemoryWriteBreakpoint()`
+- `hasMemoryWriteBreakpoint()`
+- `memoryWriteBreakpointMatches()`
+
+Memory-write breakpoint addresses are checked against the CPU's recorded `memoryWrites` list.
+
+The implementation records write addresses independently of whether the written value actually changed. Consequently, writing the same value to a watched address can still trigger a breakpoint.
+
+If multiple watched addresses are written during one instruction, the first matching address is returned by `memoryWriteBreakpointMatches()`.
+
+### Runtime behaviour
+
+The runtime integrates breakpoint checks with instruction execution.
+
+The debugger can pause before executing an instruction at a matching instruction breakpoint.
+
+A one-time skip mechanism allows execution to resume from the breakpoint without immediately stopping at the same address again.
+
+Memory-write breakpoints are checked against the memory writes produced by execution.
+
+---
+
+## 14. Runtime integration
+
+The execution-history and breakpoint systems are integrated into the emulator's main runtime loop.
 
 ### Normal execution
 
-- The main loop uses a frame accumulator to maintain 60 Hz frame pacing.
+- The main loop uses a frame accumulator for 60 Hz frame pacing.
 - During normal execution, it repeatedly calls `recordStep()` until a frame boundary is reached.
-- Each recorded execution step becomes part of the history.
+- Each recorded execution step becomes part of history.
 - The history cursor advances as new records are created.
 
 ### Manual stepping
 
-Two request flags communicate manual stepping events from the platform layer to `main.cpp`:
+Manual stepping is controlled through `EventControls`.
 
+The controls include:
+
+- `isPaused`
+- `resetRequested`
 - `stepBackRequested`
 - `stepForwardRequested`
+- `instructionsPerSecond`
 
-Manual stepping pauses normal execution.
+When stepping backward, the runtime restores the previous record.
 
 When stepping forward:
 
 - If the cursor is behind the live history head, `stepForward()` replays the existing record.
 - If the cursor is at the live history head, `recordStep()` executes and records a new step.
 
-After manual navigation, the frame accumulator is reset to prevent unwanted automatic execution immediately afterward.
+Manual stepping pauses normal execution.
 
-### Current keyboard controls
+The frame accumulator is reset after manual navigation to prevent unwanted automatic execution immediately afterward.
+
+### Execution speed
+
+The runtime supports configurable instructions per second.
+
+The execution speed is adjustable through the graphical execution controls and keyboard shortcuts.
+
+### Keyboard controls
 
 | Key | Action |
 |---|---|
@@ -534,49 +726,158 @@ After manual navigation, the frame accumulator is reset to prevent unwanted auto
 | `[` | Step backward |
 | `]` | Step forward |
 | `Backspace` | Reset the emulator |
-| `-` / `=` | Decrease / Increase execution speed |
-
-### Debug output
-
-The runtime and debugger can expose:
-
-- Current program counter.
-- Current opcode.
-- Disassembled instruction.
-- Machine-state hash.
-- History cursor and record count.
-
-These values are available through the graphical debugger. Console output can still be used for development and testing.
+| `-` | Decrease execution speed |
+| `=` | Increase execution speed |
 
 ---
 
-## 14. Testing and validation
+## 15. Graphical debugger interface
 
-### Automated tests
+The graphical debugger uses Dear ImGui with the SDL2 platform and SDL_Renderer2 renderer backends.
 
-The machine-state and history tests cover:
+The interface is organized into static panels, a workspace containing debugger tabs, and execution controls.
 
-- Identical machine states.
-- Register changes.
-- Multi-byte state changes.
-- RNG-state changes.
-- Save/load restoration.
-- Invalid serialized-state sizes.
-- Backward and forward history navigation.
-- History branching.
-- Input restoration.
-- History-limit enforcement.
-- Replay after oldest-record eviction.
-- Continued execution after eviction.
-- Branching after eviction.
+### Static panels
 
-All 18 hash and history tests passed.
+The main interface contains:
 
-All 323 disassembler tests passed.
+- Header with PELIT branding, selected preset, and execution status.
+- CHIP-8 display.
+- Current Instruction panel.
+- Register panel.
+- Timers and Stack panel.
 
-The breakpoint test suite contains 25 passing tests.
+### Workspace tabs
 
-### Manual history test ROM
+The workspace contains four tabs.
+
+#### Watch
+
+The Watch tab allows monitoring selected registers and memory addresses.
+
+It supports:
+
+- Adding watch entries.
+- Displaying current values.
+- Displaying previous values.
+- Highlighting recently changed values.
+- Monitoring general-purpose registers and special registers.
+- Monitoring individual memory addresses.
+- Removing watch entries.
+
+Watch state is maintained separately from the CPU.
+
+#### Disassembly
+
+The Disassembly tab displays decoded instructions from the loaded ROM.
+
+It includes:
+
+- Address.
+- Opcode.
+- Decoded instruction.
+- Breakpoint gutter.
+- Control-flow information.
+- Current execution-PC highlighting.
+
+It supports:
+
+- Selecting an instruction address.
+- Double-clicking an instruction to inspect it.
+- Toggling instruction breakpoints.
+- Configuring conditional breakpoints.
+- Inspecting control-flow destinations.
+- Automatic scrolling to the current execution PC after paused stepping.
+
+#### Registers
+
+The Registers tab displays:
+
+- General-purpose registers `V0` through `VF`.
+- Special registers `I`, `PC`, and `SP`.
+- Delay and sound timers.
+- Stack entries.
+
+Recently changed register values receive temporary visual highlighting.
+
+Register tracking is shared with the static Registers panel.
+
+#### Memory
+
+The Memory tab supports three views:
+
+- All Memory.
+- ROM.
+- Interpreter.
+
+It includes:
+
+- Navigation to the current PC.
+- Navigation to the current I register.
+- Memory-byte selection.
+- Selected-byte inspection.
+- Hexadecimal, decimal, binary, and character representations.
+- Memory-write breakpoint management.
+- Visual highlighting of recently modified memory addresses.
+
+The selected memory address is UI inspection state and does not alter CPU execution.
+
+### UI state separation
+
+The UI maintains separate state for:
+
+- Selected disassembly address.
+- Inspected instruction address.
+- Actual CPU program counter.
+- Selected memory address.
+- Register-change tracking.
+- Watch entries.
+- Memory highlights.
+- Disassembly navigation.
+
+Selecting an instruction or memory byte does not modify the CPU's actual execution state.
+
+### History feedback
+
+The Memory tab highlights addresses affected by recent history navigation.
+
+When the history cursor moves forward or backward, the UI identifies the corresponding `StepRecord` and highlights the addresses whose serialized-state positions correspond to memory.
+
+Highlights fade after a short period.
+
+---
+
+## 16. Testing and validation
+
+PELIT contains separate test executables for the CPU, RNG, machine-state/history, disassembler, and breakpoint systems.
+
+### Test executables
+
+| Test executable | Coverage |
+|---|---|
+| `chip8_tests` | CPU instruction execution and emulator behaviour |
+| `xorshift_tests` | Xorshift32 random-number generation |
+| `hash_tests` | State hashing, serialization, restoration, and history |
+| `disassembler_tests` | Instruction decoding and control-flow analysis |
+| `breakpoint_tests` | Instruction, conditional, and memory-write breakpoints |
+
+Run the tests individually:
+
+```bash
+./build/chip8_tests.exe
+./build/xorshift_tests.exe
+./build/hash_tests.exe
+./build/disassembler_tests.exe
+./build/breakpoint_tests.exe
+```
+
+Or use CTest:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+### History test ROM
 
 A dedicated deterministic test ROM is available at:
 
@@ -593,15 +894,15 @@ It exercises:
 - Jumps.
 - Memory writes.
 
-It does not depend on keyboard input, random instructions, sound, drawing or gameplay events.
+It does not depend on keyboard input, random instructions, sound, drawing, or gameplay events.
 
 Example launch command:
 
-```powershell
-./build/chip8 roms/history_test.ch8 --preset chip48 --seed 1
+```bash
+./build/chip8.exe roms/history_test.ch8 --preset chip48 --seed 1
 ```
 
-### Manual validation
+### Manual history validation
 
 The test ROM was used to validate the history system during actual emulator execution.
 
@@ -616,11 +917,26 @@ The following were verified:
 7. Rewind and replay existing future records.
 8. Unpause and verify that normal execution continues.
 
-The backward and forward state hashes matched, demonstrating that recorded states were restored correctly.
+Backward and forward state hashes matched, demonstrating that recorded states were restored correctly.
+
+### CHIP-8 compatibility testing
+
+PELIT has also been tested with the Timendus CHIP-8 test suite.
+
+Verified tests include:
+
+- IBM Logo.
+- Corax+ Opcode Test.
+- Flags Test.
+- Quirks Test.
+- Keypad Test.
+- Sound Test.
+
+Real-game testing has included Pong, Space Invaders, Tetris, and Breakout.
 
 ---
 
-## 15. Important implementation rules
+## 17. Important implementation rules
 
 - Do not put SDL dependencies into CPU or machine-state logic.
 - Keep execution state separate from compatibility configuration.
@@ -632,19 +948,20 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Preserve future history when simply stepping backward.
 - Discard future history when recording new execution from an earlier position.
 - Adjust the cursor when evicting the oldest history record.
+- Preserve memory-write information when replaying records.
 - Test restoration by comparing hashes before and after navigation.
-- Avoid adding snapshots or abstractions before there is a demonstrated need.
 - Keep disassembly inspection separate from the CPU's actual execution state.
-- UI navigation must not modify `cpu.pc` unless an explicit execution-control operation is performed.
+- UI navigation must not modify `cpu.pc`.
+- Keep shared UI tracking state separate from individual tab rendering.
 
 ---
 
-## 16. Current implementation status
+## 18. Current implementation status
 
 ### Implemented
 
 **Execution**
-- `inputSample` with held and pressed bitmasks.
+- `InputSample` with held and pressed bitmasks.
 - `boundary()`.
 - `step()`.
 - `runFrame()`.
@@ -658,7 +975,7 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Deterministic RNG-state preservation.
 
 **Execution history**
-- `byteChange`.
+- `ByteChange`.
 - `StepRecord`.
 - `compareStates()`.
 - `recordStep()`.
@@ -666,148 +983,62 @@ The backward and forward state hashes matched, demonstrating that recorded state
 - Reverse stepping.
 - Forward history replay.
 - Input-state restoration.
+- Memory-write information recording.
 - Future-history truncation when recording from an earlier position.
-- Bounded history with oldest-record eviction (10,000 records).
+- Bounded history with oldest-record eviction.
 
-**Debugging support**
-- CHIP-8 disassembler with compatibility-quirk annotations.
-- Manual backward and forward stepping.
-- Pause and resume integration.
-- Console-based PC, opcode, disassembly and hash output.
-- Deterministic history test ROM.
-- Breakpoint storage through `Breakpoints`.
-- `addBreakpoint()`, `removeBreakpoint()` and `hasBreakpoint()`.
-- Runtime breakpoint checks that pause before executing the instruction at the breakpoint.
-- One-time breakpoint skipping when resuming from a breakpoint.
-- Automated breakpoint tests (25 passed).
+**Breakpoint system**
+- Unconditional instruction breakpoints.
+- Conditional breakpoints.
+- Register-based comparison conditions.
+- Memory-write breakpoints.
+- Runtime breakpoint checks.
+- One-time breakpoint skipping when resuming from an instruction breakpoint.
 
-**Graphical debugger interface**
-- Dear ImGui integrated as a Git submodule.
-- SDL2 platform and SDL_Renderer2 renderer backends integrated.
-- Main debugger layout with header, CHIP-8 display, live information panels, workspace and execution controls.
-- Existing 640x320 CHIP-8 display retained.
-- Current-instruction panel with PC, opcode and disassembly.
-- Live V-register, PC, I, timer and stack inspection.
-- Disassembly, Registers and Memory workspace tabs.
-- Disassembly listing with breakpoint gutter and current execution-PC highlighting.
-- UI breakpoint toggling connected to the breakpoint backend.
-- Register inspector for general registers, special registers, timers and stack.
-- Memory inspector with All Memory, ROM and Interpreter views, PC/I navigation and selected-byte details.
-- Continue/Pause, Step Back, Step Forward and Reset controls.
-- Execution-speed controls and history cursor/record-count display.
-- UI history access uses a const reference; the interface displays history state without directly mutating the history records.
+**Disassembler**
+- CHIP-8 opcode decoding.
+- Invalid-opcode formatting.
+- Compatibility-quirk annotations.
+- Control-flow classification.
+- Jump, call, conditional-skip, and dynamic-jump information.
 
-**Disassembly navigation and inspection**
-- Separate `cpu.pc`, `selectedAddress` and `inspectedPC` state.
-- Selecting a disassembly row does not change the CPU's execution PC.
-- Double-clicking an instruction allows inspection at that address.
-- The Current Instruction panel displays the inspected instruction.
-- A Follow PC control restores automatic inspection of the live execution PC.
-- The inspected opcode is refreshed from memory.
-- Disassembly automatically scrolls to the current execution PC after paused forward or backward stepping.
-- Automatic scrolling does not continuously override manual navigation or inspection.
+**Graphical debugger**
+- Dear ImGui integrated with SDL2.
+- Modular UI panels and workspace tabs.
+- Watch tab.
+- Disassembly tab.
+- Registers tab.
+- Memory tab.
+- Current Instruction panel.
+- Register and stack inspection.
+- Memory inspection and memory-write breakpoint management.
+- Conditional breakpoint configuration.
+- Execution controls.
+- History navigation feedback.
+- Register and memory change highlighting.
 
-**Screen presentation**
-- Custom PELIT splash screen with title, subtitle, description and animated pixel equaliser.
-- CPU fault screen with matching dark visual theme, panel styling and fault information.
-- SDL logical-size handling is restored before rendering the ImGui interface.
-- Splash rendering explicitly presents its frame to avoid a black startup screen.
-- The debugger display scale remains unchanged.
+**Presentation**
+- Custom PELIT splash screen.
+- CPU fault screen.
+- Dark purple/black visual theme.
+- Animated splash equaliser.
 
-### Not yet implemented or unfinished
+### Remaining limitations
 
-- Full execution-session replay and replay-file saving/loading.
-- Dedicated force-new-branch control.
-- More advanced disassembly navigation, such as useful navigation through control-flow destinations.
-- Responsive layout behaviour has not yet been completed.
-- Final regression testing and committing the current UI milestone.
+- Full execution-session replay is not implemented.
+- Replay-file saving and loading are not implemented.
+- Full Super-CHIP and XO-CHIP support is not implemented.
+- The `schip` preset remains an alias for `chip48`.
 
 ---
 
-## 17. Current interface design and state
-
-The current interface uses a dark purple/black visual theme.
-
-### Layout
-
-- Header with PELIT branding, debugger label, selected preset and running/paused status.
-- CHIP-8 display on the left.
-- Current instruction and live CPU information on the right.
-- Bottom workspace with Disassembly, Registers and Memory tabs.
-- Execution controls along the bottom, including history position and execution speed.
-
-### Disassembly design
-
-- The listing shows breakpoint gutter, address, opcode and decoded instruction.
-- The current execution PC is highlighted.
-- Breakpoints can be toggled from the gutter.
-- The selected disassembly address is separate from `cpu.pc`.
-- Double-clicking an instruction changes the inspection address without changing machine execution.
-- Follow PC returns inspection to the live execution PC.
-- Stepping backward or forward while paused automatically scrolls the current execution PC into view.
-- Manual inspection remains independent of automatic execution-PC scrolling.
-
-### Memory design
-
-- Supports All Memory, ROM and Interpreter views.
-- Includes navigation to the current PC and I register.
-- Selecting a byte displays its address and hexadecimal, decimal, binary and character representations.
-
-### Splash screen
-
-- Uses the same dark visual identity as the debugger.
-- Displays PELIT branding, a short emulator description and an animated pixel equaliser.
-- The composition and animation have been visually reviewed.
-- An experimental glitch effect was discarded in favour of the cleaner presentation.
-
-### CPU fault screen
-
-- Uses a dark background and matching panel design.
-- Displays a clear CPU FAULT heading, the fault message and reset instructions.
-- Uses purple accent lines and consistent spacing.
-- Restores the renderer's logical size before handing rendering back to ImGui.
-
-### Current UI state
-
-The main debugger interface, inspection navigation, history navigation feedback, splash screen and CPU fault screen are implemented.
-
-The current focus is regression testing the complete interface, making any final refinements that are actually needed, and committing the UI milestone.
-
----
-
-## 18. Next development stage
-
-**Validate and commit the current UI milestone, then continue improving debugger navigation.**
-
-1. Build the project and run the relevant automated tests.
-2. Manually check the splash screen, CPU fault screen and debugger interface.
-3. Verify Follow PC, double-click inspection and automatic scrolling after stepping.
-4. Verify breakpoint behaviour alongside stepping and history navigation.
-5. Commit the completed UI milestone.
-6. Continue with useful disassembly navigation, including control-flow destinations where appropriate.
-
-After the UI milestone, future work can include replay-file saving/loading and a defined full-session replay format.
-
----
 
 ## Project status
 
-**PELIT CHIP-8 v1.0**
-- Complete.
-- Core emulator, compatibility behaviour, runtime controls, audio, graphics, fault handling and game testing are finished.
+**PELIT Debugger — Implemented and tested.**
 
-**PELIT Debugger**
-- Deterministic execution foundation implemented.
-- Machine-state hashing, serialization and restoration implemented and tested.
-- Diff-based execution history implemented.
-- Reverse stepping and forward history replay implemented and tested.
-- Bounded history implemented and tested.
-- Disassembler implemented (323 tests passed).
-- Runtime stepping controls integrated.
-- Breakpoint backend and runtime integration implemented (25 tests passed).
-- Dear ImGui debugger interface integrated with SDL2.
-- Main inspection panels, memory/register views, breakpoint gutter and execution/history controls integrated.
-- Disassembly inspection and Follow PC behaviour implemented.
-- Automatic disassembly scrolling after paused history navigation implemented.
-- Splash screen and CPU fault screen polished.
-- Current focus: final regression testing and committing the UI milestone, followed by further disassembly navigation improvements.
+The deterministic execution foundation, machine-state hashing, serialization, restoration, diff-based history, reverse stepping, forward replay, breakpoint backend, disassembler, and graphical debugger interface are implemented.
+
+The debugger provides four workspace tabs: Watch, Disassembly, Registers, and Memory.
+
+Full execution-session replay and replay-file support remain possible future extensions.
