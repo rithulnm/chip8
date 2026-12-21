@@ -1,55 +1,42 @@
-# PELIT — CHIP-8 Emulator & Debugger
+# PELIT — CHIP-8 Debugger & Emulator
 
-PELIT is a CHIP-8 emulator and debugger written in **C++17**, using **SDL2** and **Dear ImGui**.
+PELIT is a CHIP-8 debugger with reverse execution and deterministic replay, built on top of a CHIP-8 emulator. It is written in **C++17**, using **SDL2** and **Dear ImGui**.
 
-It implements the core CHIP-8 instruction set, graphics, keypad input, timers, and sound, alongside a debugger that supports deterministic execution, reverse stepping, breakpoints, and machine-state inspection.
+Run a ROM, pause it, step backward through recorded execution, and replay it forward to the exact same machine state. Breakpoints can be unconditional, conditional on a register, or triggered by a memory write.
 
-The project is designed to keep CPU emulation independent of the platform and debugging interface.
-
-## Screenshots
+The CPU and debugger backend are kept independent of the platform and the UI.
 
 <p align="center">
-  <img src="docs/images/boot.png" width="500" alt="PELIT boot screen">
+  <img src="docs/images/debugger-demo.gif" width="800" alt="PELIT debugger demo: run, pause, step back and forward, set a breakpoint, continue">
+</p>
+
+## Debugger
+
+<p align="center">
+  <img src="docs/images/disassembly-breakpoint.png" width="800" alt="PELIT debugger paused at a breakpoint in the Disassembly tab">
+  <br>Paused at an instruction breakpoint. The Disassembly tab shows the current PC, control-flow targets, and the breakpoint gutter.
 </p>
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/images/tetris.png" width="400" alt="Tetris">
-      <br>Tetris
+      <img src="docs/images/conditional-breakpoint.png" width="400" alt="Conditional breakpoint configuration popup">
+      <br>Conditional breakpoint: pause at an address only when a register comparison holds.
     </td>
     <td align="center">
-      <img src="docs/images/spaceInvaders.png" width="400" alt="Space Invaders">
-      <br>Space Invaders
+      <img src="docs/images/memory-write-breakpoint.png" width="400" alt="Memory tab with an active memory-write breakpoint">
+      <br>Memory-write breakpoint: pause when a chosen address is written.
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/images/dinorun.png" width="400" alt="Dino Run">
-      <br>Dino Run
+      <img src="docs/images/watch-tab.png" width="400" alt="Watch tab showing current and previous values">
+      <br>Watch expressions with current and previous values. The history counter shows a replayable future after stepping back.
     </td>
   </tr>
 </table>
 
-## Gameplay Demo
-
-<p align="center">
-  <img src="docs/images/demo.gif" width="600" alt="PELIT gameplay demo">
-</p>
-
 ## Features
-
-### CHIP-8 Emulator
-
-- 64 × 32 monochrome display.
-- CHIP-8 CPU and instruction emulation.
-- 16-key CHIP-8 keypad input.
-- Delay and sound timers running at 60 Hz.
-- 440 Hz square-wave buzzer audio.
-- Compatibility presets: `chip8`, `chip48`, `schip`, and `custom`.
-- Pause, resume, speed adjustment, and ROM reset.
-- CPU fault handling for invalid instructions, memory access, and stack errors.
-- Deterministic random-number generation with configurable seeds.
 
 ### Debugger
 
@@ -64,11 +51,24 @@ The project is designed to keep CPU emulation independent of the platform and de
 - **Watch expressions:** Monitor registers and memory addresses, including changes in their values.
 - **Execution controls:** Pause, resume, reset, adjust execution speed, and navigate execution history.
 
+### CHIP-8 Emulator
+
+- 64 × 32 monochrome display.
+- CHIP-8 CPU and instruction emulation.
+- 16-key CHIP-8 keypad input.
+- Delay and sound timers running at 60 Hz.
+- 440 Hz square-wave buzzer audio.
+- Compatibility presets: `chip8`, `chip48`, `schip`, and `custom`.
+- Pause, resume, speed adjustment, and ROM reset.
+- CPU fault handling for invalid instructions, memory access, and stack errors.
+- Deterministic random-number generation with configurable seeds.
+
 ### Architecture
 
 - CPU and debugger backend separated from SDL2 and ImGui.
 - Machine-state serialization and restoration.
 - State hashing for validating deterministic execution.
+- Diff-based execution history: only changed bytes are stored per step.
 - Modular UI panels and debugger workspace tabs.
 
 ## Requirements
@@ -271,6 +271,10 @@ Alternatively, run the registered tests through CTest:
 ctest --test-dir build --output-on-failure
 ```
 
+<p align="center">
+  <img src="docs/images/tests.png" width="700" alt="CTest output showing all test suites passing">
+</p>
+
 The test suites cover:
 
 - CHIP-8 instruction execution and CPU behaviour.
@@ -340,11 +344,12 @@ chip8/
 │   └── tests_xorshift.cpp
 ├── docs/
 │   ├── images/
-│   │   ├── boot.png
-│   │   ├── demo.gif
-│   │   ├── dinorun.png
-│   │   ├── spaceInvaders.png
-│   │   └── tetris.png
+│   │   ├── conditional-breakpoint.png
+│   │   ├── debugger-demo.gif
+│   │   ├── disassembly-breakpoint.png
+│   │   ├── memory-write-breakpoint.png
+│   │   ├── tests.png
+│   │   └── watch-tab.png
 │   ├── debuggerDevlog.md
 │   ├── debuggerNotes.md
 │   ├── emulatorDevlog.md
@@ -374,6 +379,7 @@ chip8/
 - The `0NNN` SYS instruction is not implemented.
 - Full Super-CHIP and XO-CHIP support is not implemented.
 - The `schip` preset is only an alias for `chip48`; it does not enable Super-CHIP instructions or display modes.
+- Full execution-session replay and replay-file saving/loading are not implemented. Replay works over the recorded history window.
 - Third-party game ROMs must be obtained separately.
 
 ## License
