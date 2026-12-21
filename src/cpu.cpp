@@ -11,8 +11,6 @@ bool resetCPU(CPU& cpu, const char* filename) {
     cpu.V.fill(0);
     cpu.pc = PROGRAM_START;
     cpu.I = 0;
-    cpu.drawReady = false;
-    cpu.drawWaiting = false;
     cpu.stack.fill(0);
     cpu.sp = 0;
 
@@ -32,6 +30,9 @@ bool resetCPU(CPU& cpu, const char* filename) {
     cpu.keyLatched = false;
     cpu.latchedKey = 0;
     cpu.keyRegister = 0;
+
+    cpu.drawReady = false;
+    cpu.drawWaiting = false;
 
     cpu.memory.fill(0);
 
@@ -59,14 +60,13 @@ bool loadROM(CPU& cpu, const char* filename){
         return false;
     }
 
-
     if (bytesRead == 0) {
         std::cout << "ROM is empty\n";
         return false;
     }
+
     cpu.romSize = static_cast<std::uint16_t>(bytesRead);
     std::cout << "ROM loaded: " << bytesRead << " bytes\n";
-
     
     return true;
 }

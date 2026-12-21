@@ -59,9 +59,8 @@ struct CPU {
     bool drawReady = false;
     bool drawWaiting = false;
     
-    const char* presetLabel;
-    std::vector<std::uint16_t> memoryWrites;
-    
+    const char* presetLabel = nullptr;
+    std::vector<std::uint16_t> memoryWrites {};
 };
 
 bool loadROM(CPU& cpu, const char* filename);

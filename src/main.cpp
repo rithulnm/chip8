@@ -1,7 +1,10 @@
 #include "platform.hpp"
+#include "ui.hpp"
+#include "audio.hpp"
 #include "disassembler.hpp"
 #include "machine.hpp"
-#include <cstdint>
+#include "events.hpp"
+#include "splash.hpp"
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
@@ -72,7 +75,7 @@ int main(int argc, char* argv[]) {
     CPU cpu;
     History history;
     Breakpoints breakpoints;
-    std::uint16_t selectedAddress = PROGRAM_START;
+    EventControls controls;
     std::uint16_t selectedMemoryAddress = PROGRAM_START;
 
     if (!setQuirks(cpu, preset)) {
@@ -119,12 +122,6 @@ int main(int argc, char* argv[]) {
     }
 
     bool isRunning = true;
-    bool isPaused = false;
-    int instructionsPerSecond = 600;
-
-    bool resetRequested = false;
-    bool stepBackRequested = false;
-    bool stepForwardRequested = false;
     bool historyRequested = false;
 
     bool breakpointHit = false;
@@ -143,6 +140,8 @@ int main(int argc, char* argv[]) {
     constexpr int maxFramesPerTick = 6;
 
     auto dump = [&](const char* tag) {
+        if (cpu.pc >= MEMORY_SIZE - 1) return;
+        
         std::uint16_t op = (cpu.memory[cpu.pc] << 8) | cpu.memory[cpu.pc + 1];
         std::cout << tag << " pc=0x" << std::hex << cpu.pc
                 << " op=0x" << std::setw(4) << std::setfill('0') << op
@@ -155,6 +154,7 @@ int main(int argc, char* argv[]) {
     };
 
     auto onResume = [&]() {
+        syncInputSample(inputSample);
         if (breakpointHit) {
             if (cpu.pc == breakpointAddress) {
                 skipBreakpointOnce = true;   // keep breakpointAddress, the skip needs it
@@ -177,26 +177,26 @@ int main(int argc, char* argv[]) {
         if (elapsed > frequency / 10) elapsed = frequency / 10;
         previousCounter = frameStart;
 
-        isRunning = handleEvents(inputSample, instructionsPerSecond, isPaused, resetRequested, stepBackRequested, stepForwardRequested);
-        if (previousPaused != isPaused) {
+        isRunning = handleEvents(inputSample, controls);
+        if (previousPaused != controls.isPaused) {
             frameAccumulator = 0.0;
             previousCounter = SDL_GetPerformanceCounter();
             elapsed = 0;
 
-            if (previousPaused && !isPaused) {
+            if (previousPaused && !controls.isPaused) {
                 onResume();
             }
 
-            previousPaused = isPaused;
+            previousPaused = controls.isPaused;
         }
 
-        if (stepBackRequested) {
+        if (controls.stepBackRequested) {
             memoryWriteBreakpointHit = false;
             memoryWriteBreakpointAddress = 0;
-            isPaused = true;
+            controls.isPaused = true;
             stepBack(cpu, inputSample, history);
             dump("B");
-            stepBackRequested = false;
+            controls.stepBackRequested = false;
             historyRequested = true;
 
             breakpointHit = false;
@@ -204,11 +204,11 @@ int main(int argc, char* argv[]) {
             breakpointAddress = 0;
         }
 
-        if (stepForwardRequested) {
+        if (controls.stepForwardRequested) {
             memoryWriteBreakpointHit = false;
             memoryWriteBreakpointAddress = 0;
-            isPaused = true;
-            std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
+            controls.isPaused = true;
+            std::uint32_t K = static_cast<std::uint32_t>(controls.instructionsPerSecond / 60);
 
             if (history.cursor < history.records.size()){
                 stepForward(cpu, inputSample, history);
@@ -217,7 +217,7 @@ int main(int argc, char* argv[]) {
                 recordStep(cpu, K, inputSample, history);
             }
             dump("F");
-            stepForwardRequested = false;
+            controls.stepForwardRequested = false;
             historyRequested = true;
 
             breakpointHit = false;
@@ -225,7 +225,7 @@ int main(int argc, char* argv[]) {
             breakpointAddress = 0;
         }
 
-        if (resetRequested) {
+        if (controls.resetRequested) {
             memoryWriteBreakpointHit = false;
             memoryWriteBreakpointAddress = 0;
 
@@ -241,10 +241,10 @@ int main(int argc, char* argv[]) {
 
             resetCPU(cpu, filename);
 
-            isPaused = false;
+            controls.isPaused = false;
             previousPaused = false;
 
-            resetRequested = false;
+            controls.resetRequested = false;
             continue;
         }
 
@@ -254,22 +254,22 @@ int main(int argc, char* argv[]) {
             historyRequested = false;
         }
 
-        if (!isPaused && cpu.fault == CPUFault::None) {
+        if (!controls.isPaused && cpu.fault == CPUFault::None) {
             frameAccumulator += static_cast<double>(elapsed);
 
             int framesThisTick = 0;
-            while (frameAccumulator >= frameInterval && framesThisTick < maxFramesPerTick && isRunning && !isPaused) {
-                std::uint32_t K = static_cast<std::uint32_t>(instructionsPerSecond / 60);
+            while (frameAccumulator >= frameInterval && framesThisTick < maxFramesPerTick && isRunning && !controls.isPaused) {
+                std::uint32_t K = static_cast<std::uint32_t>(controls.instructionsPerSecond / 60);
 
                 bool reachedBoundary = false;
-                while (!reachedBoundary && cpu.fault == CPUFault::None && isRunning && !isPaused) {
+                while (!reachedBoundary && cpu.fault == CPUFault::None && isRunning && !controls.isPaused) {
                     if (skipBreakpointOnce && cpu.pc != breakpointAddress) {
                         skipBreakpointOnce = false;
                     }
                     if (breakpointMatches(breakpoints, cpu, cpu.pc)) {
                         bool resumeFromBP = skipBreakpointOnce && cpu.pc == breakpointAddress;
                         if (!resumeFromBP) {
-                            isPaused = true;
+                            controls.isPaused = true;
                             breakpointHit = true;
                             breakpointAddress = cpu.pc;
 
@@ -286,7 +286,7 @@ int main(int argc, char* argv[]) {
                         std::uint16_t hitAddress = 0;
 
                         if (memoryWriteBreakpointMatches(breakpoints, cpu, &hitAddress)) {
-                            isPaused = true;
+                            controls.isPaused = true;
                             memoryWriteBreakpointHit = true;
                             memoryWriteBreakpointAddress = hitAddress;
 
@@ -316,23 +316,22 @@ int main(int argc, char* argv[]) {
             frameAccumulator = 0.0;
         }
 
-        beginImGuiFrame(cpu, breakpoints, history, selectedAddress, selectedMemoryAddress, 
-            isPaused, resetRequested, stepBackRequested, stepForwardRequested, instructionsPerSecond,
-            memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
+        beginImGuiFrame(cpu, breakpoints, history, selectedMemoryAddress, 
+            controls, memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
 
-        if (previousPaused && !isPaused) {
+        if (previousPaused && !controls.isPaused) {
             onResume();
         }
 
-        previousPaused = isPaused;
+        previousPaused = controls.isPaused;
 
         if (cpu.fault != CPUFault::None) {
             setSound(false);
             renderFault(renderer, getFaultMessage(cpu.fault));
         }
         else {
-            setSound(!isPaused && cpu.soundTimer > 0);
-            render(renderer, cpu.disp);
+            setSound(!controls.isPaused && cpu.soundTimer > 0);
+            render(renderer);
         }
 
         Uint64 frameEnd = SDL_GetPerformanceCounter();

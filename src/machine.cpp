@@ -113,7 +113,7 @@ std::uint64_t hashState(const CPU& cpu) {
 mState saveState(const CPU& cpu) {
     mState state;
     state.reserve(STATE_SIZE);
-
+    
     //registers
     for (auto v : cpu.V) state.push_back(v);
     for (auto s : cpu.stack) append16(state, s);
@@ -161,9 +161,7 @@ mState saveState(const CPU& cpu) {
 }
 
 bool loadState(CPU& cpu, const mState& state) {
-    if (state.size() != STATE_SIZE) {
-        return false;
-    }
+    if (state.size() != STATE_SIZE) return false;
 
     std::size_t pos = 0;
 
@@ -218,7 +216,6 @@ StepRecord compareStates(const mState& before, const mState& after) {
 }
 
 bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history, bool* instructionExecutedOut) {
-
     inputSample inputBefore = sample;
     mState before = saveState(cpu);
 
@@ -254,7 +251,7 @@ bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history
     history.cursor++;
 
     if (history.records.size() > HISTORY_LIMIT) {
-        history.records.erase(history.records.begin());
+        history.records.pop_front();
         history.cursor--;
     }
 
@@ -269,7 +266,7 @@ bool stepBack(CPU& cpu, inputSample& sample, History& history) {
     for (const auto& change : record.changes) {
         state[change.index] = change.before;
     }
-
+    
     if (!loadState(cpu, state)) return false;
     sample = record.inputBefore;
     history.cursor--;
@@ -344,6 +341,15 @@ void runFrame(CPU& cpu, std::uint32_t K, inputSample& sample) {
     while (!step(cpu, K, sample)){}
 }
 
+bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::uint16_t breakpoint : breakpoints.addresses) {
+        if (breakpoint == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
     if (!hasBreakpoint(breakpoints, address)) breakpoints.addresses.push_back(address);
 }
@@ -359,12 +365,15 @@ void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
     }
 }
 
-bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
-    for (std::uint16_t breakpoint : breakpoints.addresses) {
+
+
+bool hasMemoryWriteBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
+    for (std::uint16_t breakpoint : breakpoints.memoryWriteAddresses) {
         if (breakpoint == address) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -379,34 +388,16 @@ void addMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
 void removeMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address) {
     for (std::size_t i = 0; i < breakpoints.memoryWriteAddresses.size(); i++) {
         if (breakpoints.memoryWriteAddresses[i] == address) {
-            breakpoints.memoryWriteAddresses.erase(
-                breakpoints.memoryWriteAddresses.begin() + i
-            );
+            breakpoints.memoryWriteAddresses.erase(breakpoints.memoryWriteAddresses.begin() + i);
             return;
         }
     }
 }
 
-bool hasMemoryWriteBreakpoint(const Breakpoints& breakpoints, std::uint16_t address) {
-    for (std::uint16_t breakpoint : breakpoints.memoryWriteAddresses) {
-        if (breakpoint == address) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool memoryWriteBreakpointMatches(
-    const Breakpoints& breakpoints,
-    const CPU& cpu,
-    std::uint16_t* hitAddress
-) {
-    for (std::uint16_t writtenAddress : cpu.memoryWrites) {
-        if (hasMemoryWriteBreakpoint(breakpoints, writtenAddress)) {
-            if (hitAddress) {
-                *hitAddress = writtenAddress;
-            }
+bool memoryWriteBreakpointMatches(const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t* hitAddress){
+    for (std::uint16_t newAdd : cpu.memoryWrites) {
+        if (hasMemoryWriteBreakpoint(breakpoints, newAdd)) {
+            if (hitAddress) *hitAddress = newAdd;
             return true;
         }
     }
@@ -415,16 +406,10 @@ bool memoryWriteBreakpointMatches(
 }
 
 
-void setBreakpointCondition(
-    Breakpoints& breakpoints,
-    std::uint16_t address,
-    std::uint8_t registerIndex,
-    ConditionOperator operation,
-    std::uint16_t value
-) {
-    if (!hasBreakpoint(breakpoints, address)) {
-        addBreakpoint(breakpoints, address);
-    }
+
+void setBreakpointCondition(Breakpoints& breakpoints, std::uint16_t address, std::uint8_t registerIndex,
+    ConditionOperator operation,std::uint16_t value){
+    if (!hasBreakpoint(breakpoints, address)) addBreakpoint(breakpoints, address);
 
     clearBreakpointCondition(breakpoints, address);
 
@@ -437,41 +422,31 @@ void setBreakpointCondition(
     breakpoints.conditions.push_back(condition);
 }
 
-void clearBreakpointCondition(
-    Breakpoints& breakpoints,
-    std::uint16_t address
-) {
+void clearBreakpointCondition(Breakpoints& breakpoints, std::uint16_t address){
     for (std::size_t i = 0; i < breakpoints.conditions.size(); i++) {
         if (breakpoints.conditions[i].address == address) {
-            breakpoints.conditions.erase(
-                breakpoints.conditions.begin() + i
-            );
+            breakpoints.conditions.erase(breakpoints.conditions.begin() + i);
             return;
         }
     }
 }
 
-bool breakpointMatches(
-    const Breakpoints& breakpoints,
-    const CPU& cpu,
-    std::uint16_t address
-) {
-    if (!hasBreakpoint(breakpoints, address)) {
-        return false;
-    }
 
-    for (const auto& condition : breakpoints.conditions) {
-        if (condition.address != address) {
+bool breakpointMatches(const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t address){
+    if (!hasBreakpoint(breakpoints, address)) return false;
+
+    for (const auto& c : breakpoints.conditions) {
+        if (c.address != address) {
             continue;
         }
 
         std::uint16_t registerValue = 0;
 
-        if (condition.registerIndex < 16) {
-            registerValue = cpu.V[condition.registerIndex];
+        if (c.registerIndex < 16) {
+            registerValue = cpu.V[c.registerIndex];
         }
         else {
-            switch (condition.registerIndex) {
+            switch (c.registerIndex) {
                 case 16: registerValue = cpu.I; break;
                 case 17: registerValue = cpu.pc; break;
                 case 18: registerValue = cpu.sp; break;
@@ -481,19 +456,19 @@ bool breakpointMatches(
             }
         }
 
-        switch (condition.operation) {
+        switch (c.operation) {
             case ConditionOperator::Equal:
-                return registerValue == condition.value;
+                return registerValue == c.value;
             case ConditionOperator::NotEqual:
-                return registerValue != condition.value;
+                return registerValue != c.value;
             case ConditionOperator::Less:
-                return registerValue < condition.value;
+                return registerValue < c.value;
             case ConditionOperator::Greater:
-                return registerValue > condition.value;
+                return registerValue > c.value;
             case ConditionOperator::LessEqual:
-                return registerValue <= condition.value;
+                return registerValue <= c.value;
             case ConditionOperator::GreaterEqual:
-                return registerValue >= condition.value;
+                return registerValue >= c.value;
         }
     }
 

@@ -16,9 +16,7 @@ struct Xorshift32 {
             seed = std::random_device{}();
         }
         catch (...) {
-            seed = static_cast<std::uint32_t>(
-                std::chrono::steady_clock::now().time_since_epoch().count()
-            );
+            seed = static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
         }
 
         return seed == 0 ? FALLBACK_SEED : seed;

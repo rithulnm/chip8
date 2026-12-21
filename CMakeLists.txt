@@ -15,7 +15,8 @@ add_executable(chip8
     src/cpu.cpp
     src/machine.cpp
     src/disassembler.cpp
-
+    src/audio.cpp
+    
     ${IMGUI_DIR}/imgui.cpp
     ${IMGUI_DIR}/imgui_draw.cpp
     ${IMGUI_DIR}/imgui_tables.cpp
@@ -23,6 +24,15 @@ add_executable(chip8
 
     ${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp
     ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer2.cpp
+    src/events.cpp
+    src/splash.cpp
+    src/ui/watch_tab.cpp
+    src/ui.cpp
+    src/ui/panels.cpp
+    src/ui/disassembly_tab.cpp
+    src/ui/registers_tab.cpp
+    src/ui/memory_tab.cpp
+    
 )
 
 target_include_directories(chip8 PRIVATE

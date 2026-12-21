@@ -4,7 +4,6 @@
 #include <cstdint>
 #include "cpu.hpp"
 
-std::string disassemble(std::uint16_t opcode, const Quirks& quirks);
 
 enum class ControlFlowType {
     None,
@@ -28,3 +27,5 @@ ControlFlowInfo getControlFlow(
     std::uint16_t address,
     const Quirks& quirks
 );
+
+std::string disassemble(std::uint16_t opcode, const Quirks& quirks);

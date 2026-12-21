@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-struct inputSample {
+struct InputSample {
     std::uint16_t held = 0;
     std::uint16_t pressed = 0;
 

@@ -6,6 +6,7 @@
 #include <utility>
 #include "cpu.hpp"
 #include "input.hpp"
+#include <deque>
 
 using mState = std::vector<std::uint8_t>;
 
@@ -50,7 +51,7 @@ struct StepRecord {
 
 constexpr std::size_t HISTORY_LIMIT = 10000;
 struct History {
-    std::vector<StepRecord> records;
+    std::deque<StepRecord> records;
     std::size_t cursor = 0;
 };
 
@@ -72,17 +73,11 @@ bool hasBreakpoint(const Breakpoints& breakpoints, std::uint16_t address);
 
 void setBreakpointCondition(Breakpoints& breakpoints, std::uint16_t address, std::uint8_t registerIndex, 
     ConditionOperator operation, std::uint16_t value);
-
 void clearBreakpointCondition( Breakpoints& breakpoints, std::uint16_t address);
-
 bool breakpointMatches( const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t address);
 
 
 void addMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
 void removeMemoryWriteBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
 bool hasMemoryWriteBreakpoint(const Breakpoints& breakpoints, std::uint16_t address);
-bool memoryWriteBreakpointMatches(
-    const Breakpoints& breakpoints,
-    const CPU& cpu,
-    std::uint16_t* hitAddress = nullptr
-);
+bool memoryWriteBreakpointMatches(const Breakpoints& breakpoints, const CPU& cpu, std::uint16_t* hitAddress = nullptr);
