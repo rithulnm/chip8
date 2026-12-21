@@ -9,14 +9,14 @@ bool init(SDL_Window*& window,SDL_Renderer*& renderer){
     }
     window = SDL_CreateWindow("PELIT",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED, 1280, 800, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     if (window == nullptr){
-        std::cout << "Window Creation Error\n" << SDL_GetError() << std::endl;
+        std::cerr << "Window Creation Error\n" << SDL_GetError() << std::endl;
         renderer = nullptr;
         SDL_Quit();
         return false;
     }
     renderer = SDL_CreateRenderer(window, -1, 0);
     if (renderer == nullptr){
-        std::cout << "Renderer Creation Error\n" << SDL_GetError() << std::endl;
+        std::cerr << "Renderer Creation Error\n" << SDL_GetError() << std::endl;
         SDL_DestroyWindow(window);
         window = nullptr;
         SDL_Quit();
@@ -27,7 +27,7 @@ bool init(SDL_Window*& window,SDL_Renderer*& renderer){
 }
 
 void shutdown(SDL_Window* window, SDL_Renderer* renderer){
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (window) SDL_DestroyWindow(window);
     SDL_Quit();
 }

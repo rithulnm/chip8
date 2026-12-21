@@ -4,6 +4,108 @@
 #include <fstream>
 #include <iostream>
 
+namespace {
+    void drawSprite(CPU& cpu, std::uint8_t x, std::uint8_t y, std::uint8_t n){
+        for (int i=0; i<n; i++){   
+            std::uint8_t val = cpu.memory[cpu.I + i];
+            
+            for (int pos = 7; pos >= 0; pos--){
+                int screenX = x + (7 - pos);
+                int screenY = y + i;
+
+                if (cpu.quirks.clipSprites) {
+                    if (screenX >= WIDTH || screenY >= HEIGHT) continue;
+                }
+                else {
+                    screenX %= WIDTH;
+                    screenY %= HEIGHT;
+                }
+
+                std::uint8_t spriteBit = (val >> pos) & 1;
+        
+                if (spriteBit == 1 && cpu.disp[screenY][screenX] == 1) {
+                    cpu.V[0xF] = 1;
+                }
+
+                cpu.disp[screenY][screenX] ^= spriteBit;
+            }
+        }
+    }
+
+    bool execute0xF(CPU& cpu, std::uint8_t x, std::uint8_t nn){
+        if (nn == 0x07){
+            cpu.V[x] = cpu.delayTimer;
+        }
+        else if (nn == 0x15){
+                cpu.delayTimer = cpu.V[x];
+        }
+        else if (nn == 0x18){
+                cpu.soundTimer = cpu.V[x];
+        }
+        else if (nn == 0x1E){
+            cpu.I += cpu.V[x];
+        }
+        else if (nn == 0x0A){
+            cpu.keyPressed.fill(false);
+            cpu.waitingForKey = true;
+            cpu.keyLatched = false;
+            cpu.keyRegister = x;
+        }
+        else if (nn == 0x29){
+            cpu.I = FONT_START + ((cpu.V[x] & 0x0F) * 5);
+        }
+        else if (nn == 0x33){
+            if (cpu.I > MEMORY_SIZE - 3){
+                cpu.fault = CPUFault::MemoryOutOfRange;
+                return false;
+            }
+
+            std::uint8_t n = cpu.V[x];
+
+            cpu.memoryWrites.push_back(cpu.I);
+            cpu.memory[cpu.I] = n / 100;
+
+            cpu.memoryWrites.push_back(cpu.I + 1);
+            cpu.memory[cpu.I + 1] = (n / 10) % 10;
+
+            cpu.memoryWrites.push_back(cpu.I + 2);
+            cpu.memory[cpu.I + 2] = n % 10;
+        }
+        else if (nn == 0x55) {
+            if (cpu.I + x >= MEMORY_SIZE){
+                cpu.fault = CPUFault::MemoryOutOfRange;
+                return false;
+            }
+
+            for (int i = 0; i <= x; i++) {
+                cpu.memoryWrites.push_back(cpu.I + i);
+                cpu.memory[cpu.I + i] = cpu.V[i];
+            }
+            if (cpu.quirks.loadStoreIncrementsI) {
+                cpu.I += x + 1;
+            }
+        }
+        else if (nn == 0x65) {
+            if (cpu.I + x >= MEMORY_SIZE){
+                cpu.fault = CPUFault::MemoryOutOfRange;
+                return false;
+            }
+
+            for (int i = 0; i <= x; i++) {
+                cpu.V[i] = cpu.memory[cpu.I + i];
+            }
+            if (cpu.quirks.loadStoreIncrementsI) {
+                cpu.I += x + 1;
+            }
+        }
+        else{
+            cpu.fault = CPUFault::UnknownOpcode;
+            return false;
+        }
+        return true;
+    }
+}
+
 bool resetCPU(CPU& cpu, const char* filename) {
     cpu.romSize = 0;
     cpu.rng.reset(cpu.initialSeed);
@@ -35,8 +137,9 @@ bool resetCPU(CPU& cpu, const char* filename) {
     cpu.drawWaiting = false;
 
     cpu.memory.fill(0);
+    cpu.memoryWrites.clear();
 
-    for (int i = 0; i < 80; i++) {
+    for (size_t i = 0; i < FONT_SIZE; i++) {
         cpu.memory[FONT_START + i] = FONT[i];
     }
 
@@ -274,8 +377,8 @@ bool executeInstruction(CPU& cpu){
                 cpu.drawWaiting = false;
             }
         
-            uint8_t x_coord = cpu.V[X] % WIDTH;
-            uint8_t y_coord = cpu.V[Y] % HEIGHT;
+            std::uint8_t x_coord = cpu.V[X] % WIDTH;
+            std::uint8_t y_coord = cpu.V[Y] % HEIGHT;
 
 
             cpu.V[0xF] = 0;
@@ -284,31 +387,7 @@ bool executeInstruction(CPU& cpu){
                 return false;
             }
 
-            for (int i=0; i<N; i++){
-                
-                uint8_t val = cpu.memory[cpu.I + i];
-                
-                for (int pos = 7; pos >= 0; pos--){
-                    int screenX = x_coord + (7 - pos);
-                    int screenY = y_coord + i;
-
-                    if (cpu.quirks.clipSprites) {
-                        if (screenX >= WIDTH || screenY >= HEIGHT) continue;
-                    }
-                    else {
-                        screenX %= WIDTH;
-                        screenY %= HEIGHT;
-                    }
-
-                    uint8_t spriteBit = (val >> pos) & 1;
-            
-                    if (spriteBit == 1 && cpu.disp[screenY][screenX] == 1) {
-                        cpu.V[0xF] = 1;
-                    }
-
-                    cpu.disp[screenY][screenX] ^= spriteBit;
-                }
-            }
+            drawSprite(cpu, x_coord, y_coord, N);
 
             break;
         }
@@ -319,7 +398,7 @@ bool executeInstruction(CPU& cpu){
                 return false;
             }
 
-            uint8_t key = cpu.V[X] & 0x0F;
+            std::uint8_t key = cpu.V[X] & 0x0F;
             bool pressed = cpu.keys[key];
 
             if (NN == 0x9E && pressed) {
@@ -333,75 +412,7 @@ bool executeInstruction(CPU& cpu){
         }
 
         case 0xF:{
-            if (NN == 0x07){
-                cpu.V[X] = cpu.delayTimer;
-            }
-            else if (NN == 0x15){
-                 cpu.delayTimer = cpu.V[X];
-            }
-            else if (NN == 0x18){
-                 cpu.soundTimer = cpu.V[X];
-            }
-            else if (NN == 0x1E){
-                cpu.I += cpu.V[X];
-            }
-            else if (NN == 0x0A){
-                cpu.keyPressed.fill(false);
-                cpu.waitingForKey = true;
-                cpu.keyLatched = false;
-                cpu.keyRegister = X;
-            }
-            else if (NN == 0x29){
-                cpu.I = FONT_START + ((cpu.V[X] & 0x0F) * 5);
-            }
-            else if (NN == 0x33){
-                if (cpu.I > MEMORY_SIZE - 3){
-                    cpu.fault = CPUFault::MemoryOutOfRange;
-                    return false;
-                }
-
-                std::uint8_t n = cpu.V[X];
-
-                cpu.memoryWrites.push_back(cpu.I);
-                cpu.memory[cpu.I] = n / 100;
-
-                cpu.memoryWrites.push_back(cpu.I + 1);
-                cpu.memory[cpu.I + 1] = (n / 10) % 10;
-
-                cpu.memoryWrites.push_back(cpu.I + 2);
-                cpu.memory[cpu.I + 2] = n % 10;
-            }
-            else if (NN == 0x55) {
-                if (cpu.I + X >= MEMORY_SIZE){
-                    cpu.fault = CPUFault::MemoryOutOfRange;
-                    return false;
-                }
-
-                for (int i = 0; i <= X; i++) {
-                    cpu.memoryWrites.push_back(cpu.I + i);
-                    cpu.memory[cpu.I + i] = cpu.V[i];
-                }
-                if (cpu.quirks.loadStoreIncrementsI) {
-                    cpu.I += X + 1;
-                }
-            }
-            else if (NN == 0x65) {
-                if (cpu.I + X >= MEMORY_SIZE){
-                    cpu.fault = CPUFault::MemoryOutOfRange;
-                    return false;
-                }
-
-                for (int i = 0; i <= X; i++) {
-                    cpu.V[i] = cpu.memory[cpu.I + i];
-                }
-                if (cpu.quirks.loadStoreIncrementsI) {
-                    cpu.I += X + 1;
-                }
-            }
-            else{
-                cpu.fault = CPUFault::UnknownOpcode;
-                return false;
-            }
+            return execute0xF(cpu, X, NN);
             break;
         }
 
@@ -445,7 +456,7 @@ CPU::CPU()
     : initialSeed(Xorshift32::generateSeed()),
       rng(initialSeed) {
 
-    for (int i = 0; i < 80; i++) {
+    for (size_t i = 0; i < FONT_SIZE; i++) {
         memory[FONT_START + i] = FONT[i];
     }
 }

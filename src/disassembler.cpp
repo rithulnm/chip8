@@ -187,6 +187,14 @@ std::string disassemble(std::uint16_t opcode, const Quirks& quirks) {
 }
 
 ControlFlowInfo getControlFlow(std::uint16_t opcode, std::uint16_t address, const Quirks&){
+    auto doSkipInfo = [](std::uint16_t addr) {
+        ControlFlowInfo skipInfo;
+        skipInfo.type = ControlFlowType::ConditionalSkip;
+        skipInfo.nextAddress = addr + 2;
+        skipInfo.skipAddress = addr + 4;
+        return skipInfo;
+    };
+
     ControlFlowInfo info;
 
     std::uint8_t family = (opcode & 0xF000) >> 12;
@@ -210,27 +218,15 @@ ControlFlowInfo getControlFlow(std::uint16_t opcode, std::uint16_t address, cons
         case 0x3:
         //SNE VX, NN
         case 0x4:
-            info.type = ControlFlowType::ConditionalSkip;
-            info.nextAddress = address + 2;
-            info.skipAddress = address + 4;
+            info = doSkipInfo(address);
             break;
 
         // SE VX, VY
         case 0x5:
-            if (N == 0) {
-                info.type = ControlFlowType::ConditionalSkip;
-                info.nextAddress = address + 2;
-                info.skipAddress = address + 4;
-            }
-            break;
 
         // SNE VX, VY
         case 0x9:
-            if (N == 0) {
-                info.type = ControlFlowType::ConditionalSkip;
-                info.nextAddress = address + 2;
-                info.skipAddress = address + 4;
-            }
+            if (N == 0) info = doSkipInfo(address);
             break;
 
         // JP V0/VX, NNN

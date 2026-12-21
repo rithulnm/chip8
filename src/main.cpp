@@ -1,5 +1,6 @@
 #include "platform.hpp"
 #include "ui.hpp"
+#include "ui/ui_common.hpp"
 #include "audio.hpp"
 #include "disassembler.hpp"
 #include "machine.hpp"
@@ -32,73 +33,86 @@ const char* getFaultMessage(CPUFault fault) {
     }
 }
 
+namespace{
+    struct ChipConfig {
+        const char* filename = nullptr;
+        const char* preset = "chip48";
+        bool hasCustomSeed = false;
+        std::uint32_t customSeed = 0;
+    };
+
+    bool parseArgs(int argc, char* argv[], ChipConfig& config){
+        if (argc < 2) {
+            std::cerr << "Usage: ./build/chip8 <rom_path> [--preset <name>] [--seed <N>]\n";
+            return false;
+        }
+
+        config.filename = argv[1];
+
+        for (int i = 2; i < argc; ++i) {
+            std::string arg = argv[i];
+            if (arg == "--preset") {
+                if (i + 1 >= argc) {
+                    std::cerr << "Missing value for --preset\n";
+                    return false;
+                }
+                config.preset = argv[++i];
+            }
+            else if (arg == "--seed") {
+                if (i + 1 >= argc) {
+                    std::cerr << "Missing value for --seed\n";
+                    return false;
+                }
+                char* endPtr = nullptr;
+                unsigned long parsed = std::strtoul(argv[++i], &endPtr, 0);
+                if (*argv[i] == '\0' || *endPtr != '\0'){
+                    std::cerr << "Invalid seed value\n";
+                    return false;
+                }
+                config.customSeed = static_cast<std::uint32_t>(parsed);
+                config.hasCustomSeed = true;
+            }
+            else {
+                std::cerr << "Invalid option: " << arg << '\n';
+                return false;
+            }
+        }
+        return true;
+    }
+
+}
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::cout << "Usage: ./build/chip8 <rom_path> [--preset <name>] [--seed <N>]\n";
-        return 1;
-    }
-
-    const char* filename = argv[1];
-    const char* preset = "chip48";
-    bool hasCustomSeed = false;
-    std::uint32_t customSeed = 0;
-
-    for (int i = 2; i < argc; ++i) {
-        std::string arg = argv[i];
-        if (arg == "--preset") {
-            if (i + 1 >= argc) {
-                std::cout << "Missing value for --preset\n";
-                return 1;
-            }
-            preset = argv[++i];
-        }
-        else if (arg == "--seed") {
-            if (i + 1 >= argc) {
-                std::cout << "Missing value for --seed\n";
-                return 1;
-            }
-            char* endPtr = nullptr;
-            unsigned long parsed = std::strtoul(argv[++i], &endPtr, 0);
-            if (*argv[i] == '\0' || *endPtr != '\0') {
-                std::cout << "Invalid seed value\n";
-                return 1;
-            }
-            customSeed = static_cast<std::uint32_t>(parsed);
-            hasCustomSeed = true;
-        }
-        else {
-            std::cout << "Invalid option: " << arg << '\n';
-            return 1;
-        }
-    }
+    ChipConfig config;
+    if (!parseArgs(argc, argv, config)) return 1;
 
     CPU cpu;
     History history;
     Breakpoints breakpoints;
     EventControls controls;
+    UIState uiState;
     std::uint16_t selectedMemoryAddress = PROGRAM_START;
 
-    if (!setQuirks(cpu, preset)) {
-        std::cout << "Unknown preset\n";
+    if (!setQuirks(cpu, config.preset)) {
+        std::cerr << "Unknown preset\n";
         return 1;
     }
 
-    cpu.presetLabel = preset;
+    cpu.presetLabel = config.preset;
 
-    if (hasCustomSeed) {
-        cpu.initialSeed = (customSeed == 0) ? 1u : customSeed;
+    if (config.hasCustomSeed) {
+        cpu.initialSeed = (config.customSeed == 0) ? 1u : config.customSeed;
         cpu.rng.reset(cpu.initialSeed);
     }
-    else if (cpu.initialSeed == 0) {
+    else if (cpu.initialSeed == 0){
         cpu.initialSeed = 1u;
         cpu.rng.reset(cpu.initialSeed);
     }
 
-    std::cout << "Preset: " << preset << '\n';
+    std::cout << "Preset: " << config.preset << '\n';
     std::cout << "Seed: 0x" << std::hex << std::setw(8) << std::setfill('0')
               << cpu.initialSeed << std::dec << std::setfill(' ') << '\n';
 
-    if (!loadROM(cpu, filename)) {
+    if (!loadROM(cpu, config.filename)) {
         return 1;
     }
 
@@ -106,7 +120,7 @@ int main(int argc, char* argv[]) {
     SDL_Renderer* renderer = nullptr;
 
     if (!init(window, renderer)) return 1;
-    if (!initAudio()) std::cout << "Continuing without sound.\n";
+    if (!initAudio()) std::cerr << "Continuing without sound.\n";
 
     if (!showSplash(renderer)) {
         shutdownAudio();
@@ -115,7 +129,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (!initImGui(window, renderer)) {
-        std::cout << "Dear ImGui initialization failed.\n";
+        std::cerr << "Dear ImGui initialization failed.\n";
         shutdownAudio();
         shutdown(window, renderer);
         return 1;
@@ -127,10 +141,18 @@ int main(int argc, char* argv[]) {
     bool breakpointHit = false;
     bool skipBreakpointOnce = false;
     std::uint16_t breakpointAddress = 0;
-    inputSample inputSample;
+    InputSample inputSample;
 
     bool memoryWriteBreakpointHit = false;
     std::uint16_t memoryWriteBreakpointAddress = 0;
+
+    auto clearBreakpointState = [&]() {
+        breakpointHit = false;
+        skipBreakpointOnce = false;
+        breakpointAddress = 0;
+        memoryWriteBreakpointHit = false;
+        memoryWriteBreakpointAddress = 0;
+    };
 
     Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 previousCounter = SDL_GetPerformanceCounter();
@@ -157,7 +179,7 @@ int main(int argc, char* argv[]) {
         syncInputSample(inputSample);
         if (breakpointHit) {
             if (cpu.pc == breakpointAddress) {
-                skipBreakpointOnce = true;   // keep breakpointAddress, the skip needs it
+                skipBreakpointOnce = true;
             }
             breakpointHit = false;
         }
@@ -191,22 +213,16 @@ int main(int argc, char* argv[]) {
         }
 
         if (controls.stepBackRequested) {
-            memoryWriteBreakpointHit = false;
-            memoryWriteBreakpointAddress = 0;
+            clearBreakpointState();
             controls.isPaused = true;
             stepBack(cpu, inputSample, history);
             dump("B");
             controls.stepBackRequested = false;
             historyRequested = true;
-
-            breakpointHit = false;
-            skipBreakpointOnce = false;
-            breakpointAddress = 0;
         }
 
         if (controls.stepForwardRequested) {
-            memoryWriteBreakpointHit = false;
-            memoryWriteBreakpointAddress = 0;
+            clearBreakpointState();
             controls.isPaused = true;
             std::uint32_t K = static_cast<std::uint32_t>(controls.instructionsPerSecond / 60);
 
@@ -219,27 +235,18 @@ int main(int argc, char* argv[]) {
             dump("F");
             controls.stepForwardRequested = false;
             historyRequested = true;
-
-            breakpointHit = false;
-            skipBreakpointOnce = false;
-            breakpointAddress = 0;
         }
 
         if (controls.resetRequested) {
-            memoryWriteBreakpointHit = false;
-            memoryWriteBreakpointAddress = 0;
-
-            breakpointHit = false;
-            breakpointAddress = 0;
-            skipBreakpointOnce = false;
-
+            clearBreakpointState();
             frameAccumulator = 0.0;
             inputSample.clearPressed();
 
             history.records.clear();
             history.cursor = 0;
 
-            resetCPU(cpu, filename);
+            resetCPU(cpu, config.filename);
+            resetUIState(uiState);
 
             controls.isPaused = false;
             previousPaused = false;
@@ -307,7 +314,7 @@ int main(int argc, char* argv[]) {
                 framesThisTick++;
 
                 if (cpu.fault != CPUFault::None) {
-                    std::cout << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
+                    std::cerr << "CPU Fault: " << getFaultMessage(cpu.fault) << '\n';
                     break;
                 }
             }
@@ -317,7 +324,7 @@ int main(int argc, char* argv[]) {
         }
 
         beginImGuiFrame(cpu, breakpoints, history, selectedMemoryAddress, 
-            controls, memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
+            controls, memoryWriteBreakpointHit, memoryWriteBreakpointAddress, uiState);
 
         if (previousPaused && !controls.isPaused) {
             onResume();

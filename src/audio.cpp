@@ -1,5 +1,5 @@
 #include "audio.hpp"
-#include <SDL.h>
+#include <SDL2/SDL.h>
 #include <iostream>
 
 namespace{
@@ -8,8 +8,8 @@ namespace{
         double phase = 0.0;
     };
 
-    static AudioData audioData;
-    static SDL_AudioDeviceID audioDevice = 0;
+    AudioData audioData;
+    SDL_AudioDeviceID audioDevice = 0;
 
     void audioCallback(void* userdata, Uint8* stream, int length) {
         AudioData* data = static_cast<AudioData*>(userdata);
@@ -49,7 +49,7 @@ bool initAudio() {
     audioDevice = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
 
     if (audioDevice == 0){
-        std::cout << "Audio Device Error: " << SDL_GetError() << '\n';
+        std::cerr << "Audio Device Error: " << SDL_GetError() << '\n';
         return false;
     }
 

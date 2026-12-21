@@ -112,7 +112,7 @@ namespace {
         CPU cpu;
         prepareTestCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         std::uint64_t initialHash = hashState(cpu);
@@ -152,7 +152,7 @@ namespace {
         CPU cpu;
         prepareTestCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         recordStep(cpu, 100, sample, history);
@@ -185,7 +185,7 @@ namespace {
         CPU cpu;
         prepareTestCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         // Pending press for CHIP-8 key 5.
@@ -217,7 +217,7 @@ namespace {
         CPU cpu;
         prepareLoopCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         // Generate one more record than the history limit.
@@ -248,7 +248,7 @@ namespace {
         CPU cpu;
         prepareLoopCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         for (std::size_t i = 0; i < HISTORY_LIMIT + 1; i++) {
@@ -278,7 +278,7 @@ namespace {
         CPU cpu;
         prepareLoopCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         for (std::size_t i = 0; i < HISTORY_LIMIT + 1; i++) {
@@ -310,7 +310,7 @@ namespace {
         CPU cpu;
         prepareLoopCPU(cpu);
 
-        inputSample sample{};
+        InputSample sample{};
         History history;
 
         for (std::size_t i = 0; i < HISTORY_LIMIT + 5; i++) {

@@ -40,7 +40,7 @@ struct CPU {
     std::uint16_t romSize = 0;
 
     std::array<std::uint16_t, STACK_SIZE> stack {};
-    uint8_t sp {0};
+    std::uint8_t sp {0};
 
     std::uint8_t delayTimer = 0;
     std::uint8_t soundTimer = 0;
@@ -53,7 +53,7 @@ struct CPU {
     std::uint8_t latchedKey = 0;
     std::uint8_t keyRegister = 0;
     
-    std::uint32_t initialSeed {0};
+    std::uint32_t initialSeed = 0;
     Xorshift32 rng;
 
     bool drawReady = false;

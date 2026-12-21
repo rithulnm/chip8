@@ -208,15 +208,15 @@ StepRecord compareStates(const mState& before, const mState& after) {
     StepRecord record;
     for (std::size_t i = 0; i < before.size(); i++) {
         if (before[i] != after[i]) {
-            byteChange val = {static_cast<std::uint16_t>(i), before[i],after[i]};
+            ByteChange val = {static_cast<std::uint16_t>(i), before[i],after[i]};
             record.changes.push_back(val);
         }
     }
     return record;
 }
 
-bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history, bool* instructionExecutedOut) {
-    inputSample inputBefore = sample;
+bool recordStep(CPU& cpu, std::uint32_t K, InputSample& sample, History& history, bool* instructionExecutedOut) {
+    InputSample inputBefore = sample;
     mState before = saveState(cpu);
 
     bool instructionExecuted = false;
@@ -258,7 +258,7 @@ bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history
     return reachedBoundary;
 }
 
-bool stepBack(CPU& cpu, inputSample& sample, History& history) {
+bool stepBack(CPU& cpu, InputSample& sample, History& history) {
     if (history.cursor == 0) return false;
 
     const StepRecord& record = history.records[history.cursor - 1];
@@ -275,7 +275,7 @@ bool stepBack(CPU& cpu, inputSample& sample, History& history) {
     return true;
 }
 
-bool stepForward(CPU& cpu, inputSample& sample, History& history) {
+bool stepForward(CPU& cpu, InputSample& sample, History& history) {
     if (history.cursor >= history.records.size()) return false;
 
     const StepRecord& record = history.records[history.cursor];
@@ -293,7 +293,7 @@ bool stepForward(CPU& cpu, inputSample& sample, History& history) {
     return true;
 }
 
-void boundary(CPU& cpu, inputSample& sample) {
+void boundary(CPU& cpu, InputSample& sample) {
     tickTimers(cpu);
     cpu.drawReady = true;
 
@@ -309,7 +309,7 @@ void boundary(CPU& cpu, inputSample& sample) {
     cpu.cyclesInFrame = 0;
 }
 
-bool step(CPU& cpu, std::uint32_t K, inputSample& sample, bool* instructionExecuted) {
+bool step(CPU& cpu, std::uint32_t K, InputSample& sample, bool* instructionExecuted) {
     if (instructionExecuted) {
         *instructionExecuted = false;
     }
@@ -337,7 +337,7 @@ bool step(CPU& cpu, std::uint32_t K, inputSample& sample, bool* instructionExecu
     return false;
 }
 
-void runFrame(CPU& cpu, std::uint32_t K, inputSample& sample) {
+void runFrame(CPU& cpu, std::uint32_t K, InputSample& sample) {
     while (!step(cpu, K, sample)){}
 }
 

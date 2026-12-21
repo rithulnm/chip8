@@ -5,8 +5,6 @@
 
 #include "imgui.h"
 #include <SDL2/SDL.h>
-#include <sstream>
-#include <iomanip>
 
 
 void drawHeaderPanel(const CPU& cpu, bool isPaused){

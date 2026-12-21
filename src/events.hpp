@@ -11,6 +11,6 @@ struct EventControls {
     bool stepForwardRequested = false;
 };
 
-void syncInputSample(inputSample& sample);
+void syncInputSample(InputSample& sample);
 
-bool handleEvents(inputSample& sample, EventControls& controls);
+bool handleEvents(InputSample& sample, EventControls& controls);

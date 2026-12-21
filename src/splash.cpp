@@ -1,6 +1,5 @@
 #include "splash.hpp"
 #include "constants.hpp"
-#include "platform.hpp"
 #include "ui.hpp"
 #include <cmath>
 

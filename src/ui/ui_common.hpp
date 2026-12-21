@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <sstream>
 #include <iomanip>
+#include <vector>
+#include <cstddef>
 #include <SDL2/SDL.h>
 #include <string>
 #include "../cpu.hpp"
@@ -50,6 +52,61 @@ struct MemoryHighlight {
     Uint32 startTime;
 };
 
+enum class WatchType {
+    Register,
+    Memory
+};
+
+
+struct DisassemblyState {
+    std::uint16_t selectedAddress = 0;
+    bool scrollToCurrentPC = false;
+    bool scrollToSelectedAddress = false;
+
+    std::uint16_t editingBreakpointAddress = 0;
+    std::string conditionMessage;
+    int conditionRegisterIndex = 0;
+    int conditionOperator = 0;
+    char conditionValue[16] = "00";
+};
+
+
+struct WatchEntry {
+    std::string label;
+    WatchType type;
+    std::uint16_t index;
+    std::uint16_t value = 0;
+    std::uint16_t previousValue = 0;
+    Uint32 changedAt = 0;
+    bool initialized = false;
+};
+
+struct WatchState {
+    std::vector<WatchEntry> watches;
+    char watchInput[16] = "";
+    std::string watchMessage;
+};
+
+struct UIState {
+    DisassemblyState disassembly;
+    InspectionState inspection;
+    RegisterTrackingState registers;
+    WatchState watch;
+
+    std::vector<MemoryHighlight> memoryHighlights;
+    std::size_t previousHistoryCursor = 0;
+    std::uint16_t previousPC = 0;
+    bool previousPCInitialized = false;
+    bool historyCursorInitialized = false;
+    bool firstTabSelection = true;
+    int memoryView = 0;
+};
+
+
+
+inline void resetUIState(UIState& ui) {
+    ui = UIState{};
+}
 
 inline void drawRegisterValue(const CPU& cpu, const RegisterTrackingState& registerState,Uint32 now,int index){
     if (registerState.changedAt[index] != 0 && now - registerState.changedAt[index] < 800){

@@ -1,12 +1,11 @@
 #include "memory_tab.hpp"
 
-void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& selectedMemoryAddress, const std::vector<MemoryHighlight>& memoryHighlights,
-                    bool memoryWriteBreakpointHit, std::uint16_t memoryWriteBreakpointAddress){
-    if (!ImGui::BeginTabItem("Memory")) return;
+#include <cctype>
+#include <cstdio>
 
-    static int memoryView = 0;
-    bool jumpToSelection = false;
+namespace {
 
+void drawMemoryToolbar(const CPU& cpu, std::uint16_t& selectedMemoryAddress,int& memoryView, bool& jumpToSelection){
     auto drawToolbarButton = [&](const char* label, float width, bool active, int view) {
         ImGui::PushStyleVar(
             ImGuiStyleVar_FrameBorderSize,
@@ -58,7 +57,6 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
     auto drawToolbarLabel = [&](const char* label) {
         ImVec2 textSize = ImGui::CalcTextSize(label);
         ImVec2 pos = ImGui::GetCursorScreenPos();
-
         pos.y += (29.0f - textSize.y) * 0.5f;
 
         ImGui::GetWindowDrawList()->AddText(
@@ -70,8 +68,7 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
         ImGui::Dummy(ImVec2(textSize.x, 29.0f));
     };
 
-//MEMORY VIEW
-
+    //memoy view
     drawToolbarLabel("VIEW");
     ImGui::SameLine(55);
 
@@ -102,53 +99,21 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
         selectedMemoryAddress = cpu.I;
         jumpToSelection = true;
     }
+}
 
-    //memory range vis
-    std::uint32_t viewStart = 0;
-    std::uint32_t viewEnd = MEMORY_SIZE;
-
-    if (memoryView == 1) {
-        viewStart = PROGRAM_START;
-        viewEnd = PROGRAM_START + cpu.romSize;
-
-        if (viewEnd > MEMORY_SIZE) {
-            viewEnd = MEMORY_SIZE;
-        }
-    }
-    else if (memoryView == 2) {
-        viewStart = 0;
-        viewEnd = PROGRAM_START;
-    }
-
-    if (viewEnd > viewStart) {
-        if (selectedMemoryAddress < viewStart ||
-            selectedMemoryAddress >= viewEnd) {
-
-            selectedMemoryAddress =
-                static_cast<std::uint16_t>(viewStart);
-
-            jumpToSelection = true;
-        }
-    }
-
-    ImGui::Separator();
-
-    //Memory grid
+void drawMemoryGrid(const CPU& cpu, const Breakpoints& breakpoints,
+                    std::uint16_t& selectedMemoryAddress,
+                    const std::vector<MemoryHighlight>& memoryHighlights,
+                    std::uint32_t viewStart, std::uint32_t viewEnd,
+                    bool& jumpToSelection) {
     float availableWidth = ImGui::GetContentRegionAvail().x;
     float gridWidth = availableWidth * 0.78f;
 
-    ImGui::BeginChild(
-        "MemoryGridPanel",
-        ImVec2(gridWidth, 0),
-        false
-    );
+    ImGui::BeginChild("MemoryGridPanel", ImVec2(gridWidth, 0), false);
 
     std::uint32_t firstRow = viewStart & ~15u;
 
-    ImGui::PushStyleVar(
-        ImGuiStyleVar_CellPadding,
-        ImVec2(6.0f, 5.0f)
-    );
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 5.0f));
 
     if (ImGui::BeginTable(
         "MemoryTable",
@@ -160,84 +125,58 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
         ImGuiTableFlags_ScrollX |
         ImGuiTableFlags_SizingFixedFit
     )) {
-
-        ImGui::TableSetupColumn(
-            "ADDRESS",
-            ImGuiTableColumnFlags_WidthFixed,
-            88.0f
-        );
+        ImGui::TableSetupColumn("ADDRESS", ImGuiTableColumnFlags_WidthFixed, 88.0f);
 
         for (int i = 0; i < 16; i++) {
             char columnName[3];
-
-            std::snprintf(
-                columnName,
-                sizeof(columnName),
-                "%02X",
-                i
-            );
-
-            ImGui::TableSetupColumn(
-                columnName,
-                ImGuiTableColumnFlags_WidthFixed,
-                40.0f
-            );
+            std::snprintf(columnName, sizeof(columnName), "%02X", i);
+            ImGui::TableSetupColumn(columnName, ImGuiTableColumnFlags_WidthFixed, 40.0f);
         }
 
         ImGui::TableHeadersRow();
 
+        Uint32 now = SDL_GetTicks();
+
         for (std::uint32_t row = firstRow; row < viewEnd; row += 16) {
             ImGui::TableNextRow();
 
-            //Address columns
+            // Address column
             ImGui::TableSetColumnIndex(0);
-
             ImGui::TextColored(
                 ImVec4(0.70f, 0.60f, 0.90f, 1.0f),
                 "%s",
-                hexValue(row, 3).c_str());
+                hexValue(row, 3).c_str()
+            );
 
-            //Hex columns
+            // Hex columns
             for (int column = 0; column < 16; column++) {
                 std::uint32_t address = row + column;
-
                 ImGui::TableSetColumnIndex(column + 1);
 
-                if (address < viewStart || address >= viewEnd){
+                if (address < viewStart || address >= viewEnd) {
                     ImGui::TextDisabled("--");
                     continue;
                 }
 
-                std::uint16_t currentAddress =
-                    static_cast<std::uint16_t>(address);
-
+                std::uint16_t currentAddress = static_cast<std::uint16_t>(address);
                 std::uint8_t value = cpu.memory[address];
 
-                bool hasWriteBreakpoint =
-                    hasMemoryWriteBreakpoint(breakpoints, currentAddress);
-
-                bool isSelected =
-                    currentAddress == selectedMemoryAddress;
-
-                bool isPC =
-                    currentAddress == cpu.pc;
-
-                bool isI =
-                    currentAddress == cpu.I;
+                bool hasWriteBreakpoint = hasMemoryWriteBreakpoint(breakpoints, currentAddress);
+                bool isSelected = currentAddress == selectedMemoryAddress;
+                bool isPC = currentAddress == cpu.pc;
+                bool isI = currentAddress == cpu.I;
 
                 float changeAlpha = 0.0f;
-
                 for (const auto& highlight : memoryHighlights) {
                     if (highlight.address == currentAddress) {
-                        Uint32 elapsed = SDL_GetTicks() - highlight.startTime;
-
+                        Uint32 elapsed = now - highlight.startTime;
                         if (elapsed < 800) {
                             changeAlpha = 130.0f * (1.0f - elapsed / 800.0f);
                         }
-
                         break;
                     }
                 }
+
                 ImGui::PushID(static_cast<int>(address));
 
                 if (changeAlpha > 0.0f) {
@@ -287,7 +226,6 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
                 }
 
                 char byteText[16];
-
                 std::snprintf(
                     byteText,
                     sizeof(byteText),
@@ -296,12 +234,7 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
                     static_cast<unsigned>(address)
                 );
 
-                if (ImGui::Selectable(
-                    byteText,
-                    isSelected,
-                    ImGuiSelectableFlags_None,
-                    ImVec2(0.0f, 0.0f)
-                )) {
+                if (ImGui::Selectable(byteText, isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, 0.0f))) {
                     selectedMemoryAddress = currentAddress;
                 }
 
@@ -323,7 +256,6 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
                         ImGui::SetScrollHereY(0.5f);
                         jumpToSelection = false;
                     }
-
                     ImGui::PopStyleColor();
                 }
 
@@ -335,51 +267,36 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
     }
 
     ImGui::PopStyleVar();
+    ImGui::EndChild();
+}
 
-    ImGui::EndChild(); // MemoryGridPanel
-
-    ImGui::SameLine(0, 10);
-
-    //Selected Byte Inspector
-    ImGui::BeginChild(
-        "MemoryInspectorPanel",
-        ImVec2(0, 0),
-        true
-    );
+void drawMemoryInspector(const CPU& cpu, Breakpoints& breakpoints,
+                         std::uint16_t selectedMemoryAddress,
+                         bool memoryWriteBreakpointHit,
+                         std::uint16_t memoryWriteBreakpointAddress) {
+    ImGui::BeginChild("MemoryInspectorPanel", ImVec2(0, 0), true);
 
     if (selectedMemoryAddress < MEMORY_SIZE) {
-
         std::uint8_t value = cpu.memory[selectedMemoryAddress];
 
         char binaryText[9];
-
-        for (int bit = 0; bit < 8; bit++) {
-            binaryText[bit] =
-                (value & (1 << (7 - bit))) ? '1' : '0';
-        }
-
-        binaryText[8] = '\0';
-
-        char character = std::isprint(
-            static_cast<unsigned char>(value)
-        ) ? static_cast<char>(value) : '.';
-
         int bitsSet = 0;
-
         for (int bit = 0; bit < 8; bit++) {
-            if (value & (1 << bit)) {
+            bool set = (value & (1 << (7 - bit))) != 0;
+            binaryText[bit] = set ? '1' : '0';
+            if (set) {
                 bitsSet++;
             }
         }
+        binaryText[8] = '\0';
 
-        //Inspector heading.
-        ImGui::TextColored(
-            ImVec4(0.70f, 0.50f, 1.0f, 1.0f),
-            "SELECTED BYTE"
-        );
+        char character = std::isprint(static_cast<unsigned char>(value))
+            ? static_cast<char>(value)
+            : '.';
 
+        // Inspector heading
+        ImGui::TextColored(ImVec4(0.70f, 0.50f, 1.0f, 1.0f), "SELECTED BYTE");
         ImGui::SameLine(0, 10);
-
         ImGui::TextColored(
             ImVec4(0.90f, 0.85f, 1.0f, 1.0f),
             "%s",
@@ -388,61 +305,34 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
 
         ImGui::Separator();
 
-        //Memory write breakpoint
-
-        bool selectedHasWriteBreakpoint =
-            hasMemoryWriteBreakpoint(breakpoints, selectedMemoryAddress);
+        // Memory write bp toggle
+        bool selectedHasWriteBreakpoint = hasMemoryWriteBreakpoint(breakpoints, selectedMemoryAddress);
 
         if (selectedHasWriteBreakpoint) {
-            ImGui::PushStyleColor(
-                ImGuiCol_Button,
-                ImVec4(0.48f, 0.20f, 0.22f, 1.0f)
-            );
-
-            ImGui::PushStyleColor(
-                ImGuiCol_ButtonHovered,
-                ImVec4(0.60f, 0.25f, 0.28f, 1.0f)
-            );
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.48f, 0.20f, 0.22f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.60f, 0.25f, 0.28f, 1.0f));
         }
         else {
-            ImGui::PushStyleColor(
-                ImGuiCol_Button,
-                ImVec4(0.20f, 0.16f, 0.27f, 1.0f)
-            );
-
-            ImGui::PushStyleColor(
-                ImGuiCol_ButtonHovered,
-                ImVec4(0.35f, 0.24f, 0.45f, 1.0f)
-            );
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.16f, 0.27f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.35f, 0.24f, 0.45f, 1.0f));
         }
 
         if (ImGui::Button(
-            selectedHasWriteBreakpoint
-                ? "REMOVE WRITE BP"
-                : "SET WRITE BP",
+            selectedHasWriteBreakpoint ? "REMOVE WRITE BP" : "SET WRITE BP",
             ImVec2(-1.0f, 29.0f)
         )) {
             if (selectedHasWriteBreakpoint) {
-                removeMemoryWriteBreakpoint(
-                    breakpoints,
-                    selectedMemoryAddress
-                );
+                removeMemoryWriteBreakpoint(breakpoints, selectedMemoryAddress);
             }
             else {
-                addMemoryWriteBreakpoint(
-                    breakpoints,
-                    selectedMemoryAddress
-                );
+                addMemoryWriteBreakpoint(breakpoints, selectedMemoryAddress);
             }
         }
 
         ImGui::PopStyleColor(2);
 
         if (selectedHasWriteBreakpoint) {
-            ImGui::TextColored(
-                ImVec4(1.0f, 0.55f, 0.55f, 1.0f),
-                "WRITE BREAKPOINT ACTIVE"
-            );
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.55f, 1.0f), "WRITE BREAKPOINT ACTIVE");
         }
         else {
             ImGui::TextDisabled("No write breakpoint");
@@ -451,23 +341,14 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
         ImGui::Separator();
 
         if (memoryWriteBreakpointHit) {
-            ImGui::TextColored(
-                ImVec4(1.0f, 0.45f, 0.40f, 1.0f),
-                "WRITE BREAKPOINT HIT"
-            );
-
-            ImGui::Text(
-                "Address: %s",
-                hexValue(memoryWriteBreakpointAddress, 3).c_str()
-            );
-
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.40f, 1.0f), "WRITE BREAKPOINT HIT");
+            ImGui::Text("Address: %s", hexValue(memoryWriteBreakpointAddress, 3).c_str());
             ImGui::Separator();
         }
-        //Main byte value.
+
+        //mian byte value
         ImGui::TextDisabled("VALUE");
-
         ImGui::SameLine(75);
-
         ImGui::TextColored(
             ImVec4(0.80f, 0.62f, 1.0f, 1.0f),
             "%s",
@@ -476,11 +357,8 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
 
         ImGui::Separator();
 
-        //Byte ppt
-        ImGui::PushStyleVar(
-            ImGuiStyleVar_CellPadding,
-            ImVec2(8.0f, 5.0f)
-        );
+        //byte ppt table
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8.0f, 5.0f));
 
         if (ImGui::BeginTable(
             "SelectedByteInfo",
@@ -489,51 +367,30 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
             ImGuiTableFlags_BordersInnerH |
             ImGuiTableFlags_SizingStretchProp
         )) {
+            ImGui::TableSetupColumn("PROPERTY", ImGuiTableColumnFlags_WidthFixed, 105.0f);
+            ImGui::TableSetupColumn("VALUE", ImGuiTableColumnFlags_WidthStretch);
 
-            ImGui::TableSetupColumn(
-                "PROPERTY",
-                ImGuiTableColumnFlags_WidthFixed,
-                105.0f
-            );
-
-            ImGui::TableSetupColumn(
-                "VALUE",
-                ImGuiTableColumnFlags_WidthStretch
-            );
-
-            //Dec
             ImGui::TableNextRow();
-
             ImGui::TableNextColumn();
             ImGui::TextDisabled("DECIMAL");
-
             ImGui::TableNextColumn();
             ImGui::Text("%u", static_cast<unsigned>(value));
 
-            //Bin
             ImGui::TableNextRow();
-
             ImGui::TableNextColumn();
             ImGui::TextDisabled("BINARY");
-
             ImGui::TableNextColumn();
             ImGui::Text("%s", binaryText);
 
-            //Character
             ImGui::TableNextRow();
-
             ImGui::TableNextColumn();
             ImGui::TextDisabled("CHARACTER");
-
             ImGui::TableNextColumn();
             ImGui::Text("'%c'", character);
 
-            //Bitset column
             ImGui::TableNextRow();
-
             ImGui::TableNextColumn();
             ImGui::TextDisabled("BITS SET");
-
             ImGui::TableNextColumn();
             ImGui::Text("%d / 8", bitsSet);
 
@@ -543,9 +400,53 @@ void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& sele
         ImGui::PopStyleVar();
     }
 
-    ImGui::EndChild(); //MemoryInspectorPanel
+    ImGui::EndChild();
+}
+
+}
+
+void drawMemoryTab(const CPU& cpu, Breakpoints& breakpoints, std::uint16_t& selectedMemoryAddress,
+                   const std::vector<MemoryHighlight>& memoryHighlights,
+                   bool memoryWriteBreakpointHit, std::uint16_t memoryWriteBreakpointAddress,
+                   int& memoryView) {
+    if (!ImGui::BeginTabItem("Memory")) return;
+
+    bool jumpToSelection = false;
+
+    drawMemoryToolbar(cpu, selectedMemoryAddress, memoryView, jumpToSelection);
+
+    // Memory range visibility
+    std::uint32_t viewStart = 0;
+    std::uint32_t viewEnd = MEMORY_SIZE;
+
+    if (memoryView == 1) {
+        viewStart = PROGRAM_START;
+        viewEnd = PROGRAM_START + cpu.romSize;
+        if (viewEnd > MEMORY_SIZE) {
+            viewEnd = MEMORY_SIZE;
+        }
+    }
+    else if (memoryView == 2) {
+        viewStart = 0;
+        viewEnd = PROGRAM_START;
+    }
+
+    if (viewEnd > viewStart) {
+        if (selectedMemoryAddress < viewStart || selectedMemoryAddress >= viewEnd) {
+            selectedMemoryAddress = static_cast<std::uint16_t>(viewStart);
+            jumpToSelection = true;
+        }
+    }
+
+    ImGui::Separator();
+
+    drawMemoryGrid(cpu, breakpoints, selectedMemoryAddress, memoryHighlights,
+                   viewStart, viewEnd, jumpToSelection);
+
+    ImGui::SameLine(0, 10);
+
+    drawMemoryInspector(cpu, breakpoints, selectedMemoryAddress,
+                        memoryWriteBreakpointHit, memoryWriteBreakpointAddress);
 
     ImGui::EndTabItem();
 }
-
-        

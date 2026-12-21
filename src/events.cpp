@@ -1,70 +1,53 @@
-#include <SDL.h>
+#include <array>
+#include <SDL2/SDL.h>
 #include "events.hpp"
 
 #include "imgui.h"
 #include <backends/imgui_impl_sdl2.h>
 
 namespace{
-    int getKey(SDL_Keycode key){
-        switch (key) {
-            case SDLK_1: return 0x1;
-            case SDLK_2: return 0x2;
-            case SDLK_3: return 0x3;
-            case SDLK_4: return 0xC;
+    constexpr std::array<SDL_Scancode, 16> keyMap = {
+        SDL_SCANCODE_X, // 0x0
+        SDL_SCANCODE_1, // 0x1
+        SDL_SCANCODE_2, // 0x2
+        SDL_SCANCODE_3, // 0x3
+        SDL_SCANCODE_Q, // 0x4
+        SDL_SCANCODE_W, // 0x5
+        SDL_SCANCODE_E, // 0x6
+        SDL_SCANCODE_A, // 0x7
+        SDL_SCANCODE_S, // 0x8
+        SDL_SCANCODE_D, // 0x9
+        SDL_SCANCODE_Z, // 0xA
+        SDL_SCANCODE_C, // 0xB
+        SDL_SCANCODE_4, // 0xC
+        SDL_SCANCODE_R, // 0xD
+        SDL_SCANCODE_F, // 0xE
+        SDL_SCANCODE_V  // 0xF
+    };
 
-            case SDLK_q: return 0x4;
-            case SDLK_w: return 0x5;
-            case SDLK_e: return 0x6;
-            case SDLK_r: return 0xD;
-
-            case SDLK_a: return 0x7;
-            case SDLK_s: return 0x8;
-            case SDLK_d: return 0x9;
-            case SDLK_f: return 0xE;
-
-            case SDLK_z: return 0xA;
-            case SDLK_x: return 0x0;
-            case SDLK_c: return 0xB;
-            case SDLK_v: return 0xF;
-
-            default: return -1;
+    int getKey(SDL_Scancode scancode){
+        for (int i = 0; i < static_cast<int>(keyMap.size()); ++i){
+            if (keyMap[i] == scancode) return i;
         }
+        return -1;
     }
+
 }
 
-void syncInputSample(inputSample& sample) {
+void syncInputSample(InputSample& sample) {
     const Uint8* keyboard = SDL_GetKeyboardState(nullptr);
 
     sample.held = 0;
     sample.pressed = 0;
 
-    const SDL_Scancode keyMap[16] = {
-        SDL_SCANCODE_X, // 0
-        SDL_SCANCODE_1, // 1
-        SDL_SCANCODE_2, // 2
-        SDL_SCANCODE_3, // 3
-        SDL_SCANCODE_Q, // 4
-        SDL_SCANCODE_W, // 5
-        SDL_SCANCODE_E, // 6
-        SDL_SCANCODE_A, // 7
-        SDL_SCANCODE_S, // 8
-        SDL_SCANCODE_D, // 9
-        SDL_SCANCODE_Z, // A
-        SDL_SCANCODE_C, // B
-        SDL_SCANCODE_4, // C
-        SDL_SCANCODE_R, // D
-        SDL_SCANCODE_F, // E
-        SDL_SCANCODE_V  // F
-    };
-
-    for (int i = 0; i < 16; i++) {
+    for (std::size_t i = 0; i < keyMap.size(); ++i){
         if (keyboard[keyMap[i]]) {
             sample.held |= static_cast<std::uint16_t>(1u << i);
         }
     }
 }
 
-bool handleEvents(inputSample& sample, EventControls& controls) {
+bool handleEvents(InputSample& sample, EventControls& controls) {
     SDL_Event ev;
 
     while (SDL_PollEvent(&ev) != 0) {
@@ -77,7 +60,7 @@ bool handleEvents(inputSample& sample, EventControls& controls) {
         if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
 
             if (!captureKeyboard) {
-                int key = getKey(ev.key.keysym.sym);
+                int key = getKey(ev.key.keysym.scancode);
 
                 if (key != -1) {
                     std::uint16_t mask = static_cast<std::uint16_t>(1u << key);
@@ -116,7 +99,7 @@ bool handleEvents(inputSample& sample, EventControls& controls) {
             }
         }
         else if (ev.type == SDL_KEYUP) {
-            int key = getKey(ev.key.keysym.sym);
+            int key = getKey(ev.key.keysym.scancode);
 
             if (key != -1) {
                 std::uint16_t mask = static_cast<std::uint16_t>(1u << key);

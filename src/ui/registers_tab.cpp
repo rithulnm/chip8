@@ -25,6 +25,7 @@ void drawRegistersTab(const CPU& cpu, const RegisterTrackingState& registerState
             for (int i = 0; i < 16; i += 4) {
 
                 ImGui::TableNextRow();
+                
 
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("V%X", i);

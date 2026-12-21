@@ -10,7 +10,7 @@
 
 using mState = std::vector<std::uint8_t>;
 
-struct byteChange {
+struct ByteChange {
     std::uint16_t index = 0;
     std::uint8_t before = 0;
     std::uint8_t after = 0;
@@ -41,12 +41,12 @@ struct Breakpoints {
 
 
 struct StepRecord {
-    std::vector<byteChange> changes;
+    std::vector<ByteChange> changes;
     std::vector<std::uint16_t> memoryWrites;
     bool instructionExecuted = false;
 
-    inputSample inputBefore;
-    inputSample inputAfter;
+    InputSample inputBefore;
+    InputSample inputAfter;
 };
 
 constexpr std::size_t HISTORY_LIMIT = 10000;
@@ -55,17 +55,17 @@ struct History {
     std::size_t cursor = 0;
 };
 
-void runFrame(CPU& cpu, std::uint32_t K, inputSample& sample);
-void boundary(CPU& cpu, inputSample& sample);
-bool step(CPU& cpu, std::uint32_t K, inputSample& sample, bool* instructionExecuted = nullptr);
+void runFrame(CPU& cpu, std::uint32_t K, InputSample& sample);
+void boundary(CPU& cpu, InputSample& sample);
+bool step(CPU& cpu, std::uint32_t K, InputSample& sample, bool* instructionExecuted = nullptr);
 std::uint64_t hashState(const CPU& cpu);
 mState saveState(const CPU& cpu);
 bool loadState(CPU& cpu, const mState& state);
 StepRecord compareStates(const mState& before, const mState& after);
 
-bool recordStep(CPU& cpu, std::uint32_t K, inputSample& sample, History& history, bool* instructionExecuted = nullptr);
-bool stepBack(CPU& cpu, inputSample& sample, History& history);
-bool stepForward(CPU& cpu, inputSample& sample, History& history);
+bool recordStep(CPU& cpu, std::uint32_t K, InputSample& sample, History& history, bool* instructionExecuted = nullptr);
+bool stepBack(CPU& cpu, InputSample& sample, History& history);
+bool stepForward(CPU& cpu, InputSample& sample, History& history);
 
 void addBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
 void removeBreakpoint(Breakpoints& breakpoints, std::uint16_t address);
