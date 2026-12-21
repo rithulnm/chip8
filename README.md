@@ -14,27 +14,26 @@ The CPU and debugger backend are kept independent of the platform and the UI.
 
 <p align="center">
   <img src="docs/images/disassembly-breakpoint.png" width="800" alt="PELIT debugger paused at a breakpoint in the Disassembly tab">
-  <br>Paused at an instruction breakpoint. The Disassembly tab shows the current PC, control-flow targets, and the breakpoint gutter.
+  <br><em>Paused at an instruction breakpoint. The Disassembly tab shows the current PC, control-flow targets, and the breakpoint gutter.</em>
 </p>
 
-<table>
+<table align="center">
   <tr>
-    <td align="center">
-      <img src="docs/images/conditional-breakpoint.png" width="400" alt="Conditional breakpoint configuration popup">
-      <br>Conditional breakpoint: pause at an address only when a register comparison holds.
+    <td align="center" width="50%">
+      <img src="docs/images/conditional-breakpoint.png" width="380" alt="Conditional breakpoint configuration popup">
+      <br><sub><strong>Conditional breakpoint:</strong> pause at an address only when a register comparison holds.</sub>
     </td>
-    <td align="center">
-      <img src="docs/images/memory-write-breakpoint.png" width="400" alt="Memory tab with an active memory-write breakpoint">
-      <br>Memory-write breakpoint: pause when a chosen address is written.
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/images/watch-tab.png" width="400" alt="Watch tab showing current and previous values">
-      <br>Watch expressions with current and previous values. The history counter shows a replayable future after stepping back.
+    <td align="center" width="50%">
+      <img src="docs/images/memory-write-breakpoint.png" width="380" alt="Memory tab with an active memory-write breakpoint">
+      <br><sub><strong>Memory-write breakpoint:</strong> pause when a chosen address is written.</sub>
     </td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/images/watch-tab.png" width="600" alt="Watch tab showing current and previous values">
+  <br><em>Watch expressions with current and previous values. The history counter shows a replayable future after stepping back.</em>
+</p>
 
 ## Features
 
